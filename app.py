@@ -1,4 +1,4 @@
-import hashlib, re
+import hashlib, re, contextlib
 import pandas as pd, streamlit as st
 import recommend as R
 from recommend import GLOSS, normalize, recommend, plan_meal, identify_ingredients, DEFAULT_PANTRY
@@ -120,13 +120,14 @@ def render_steps(steps):
     return "\n\n".join(blocks)
 
 
-def card(r):
-    """一道菜的卡片"""
+def card(r, flat=False):
+    """一道菜的卡片(flat=True:放在展開區裡用,不再包框、不再有巢狀展開)"""
+    box = lambda: contextlib.nullcontext() if flat else st.container(border=True)
     row = df.loc[r['idx']]
     d = int(r['difficulty']) if pd.notna(r['difficulty']) else 0
     meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d + '☆' * (5 - d),
             f"{int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '']
-    with st.container(border=True):
+    with box():
         _title = r['name_alt'] if r['subs'] and r['name_alt'] != r['name'] else r['name']
         st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
         if r['subs'] and r['name_alt'] != r['name']:
@@ -149,12 +150,13 @@ def card(r):
             g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
             if g: st.caption("　".join(g))
         if r['pantry_subs']:
-            with st.expander(f"沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)"):
+            with (contextlib.nullcontext() if flat else st.expander(f"沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)")):
+                if flat: st.markdown(f"**沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)**")
                 for x in r['pantry_subs']:
                     st.markdown(f"**{x['need']}**　{'可替代' if x['kind'] == '替代' else '可省略'}  \n:gray[{x['text']}]")
         if r['missing_pantry']:
             st.caption("需要補的調味料:" + "、".join(r['missing_pantry']))
-        with st.expander("查看用量與步驟"):
+        with (contextlib.nullcontext() if flat else st.expander("查看用量與步驟")):
             st.markdown("**用量**")
             st.markdown("\n".join(f"- {a}" for a in row['amounts_tw']))
             st.markdown("**步驟**")
@@ -223,9 +225,20 @@ if have and mode.startswith('配一餐'):
             st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
             for d in p['dishes']:
                 st.markdown(f"**{d['slot']}**　{d['name_alt'] if d['subs'] else d['name']}")
-        for d in p['dishes']:
-            st.caption(f"菜單 {k}・{d['slot']}")
-            card(pd.Series(d))
+        cols = st.columns(len(p['dishes']))
+        for col, d in zip(cols, p['dishes']):
+            tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
+            cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
+            with col:
+                with st.container(border=True):
+                    st.markdown(f'<div class="ttl">{cat_icon(d["category"])}<span>{d["name_alt"] if d["subs"] else d["name"]}</span></div>', unsafe_allow_html=True)
+                    st.caption(d['slot'])
+                    st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
+        with st.expander(f"菜單 {k}:看做法與變通"):
+            for d in p['dishes']:
+                st.markdown(f"#### {d['slot']}")
+                card(pd.Series(d), flat=True)
+                st.divider()
     st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
 elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
