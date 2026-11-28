@@ -77,6 +77,9 @@ div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 .ttl {{ display:flex; align-items:center; gap:10px; font-size:1.3rem; font-weight:800; margin:.1rem 0 .15rem; line-height:1.3; }}
 .ci {{ width:38px; height:38px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none; }}
 [data-testid="stVerticalBlockBorderWrapper"] {{ border-radius:16px; }}
+[class*="st-key-tile"] button {{ border-radius:16px !important; min-height:3.4rem !important; height:auto !important; padding:.7rem 1rem !important; justify-content:flex-start !important; text-align:left !important; }}
+[class*="st-key-tile"] button p {{ text-align:left !important; margin:0 !important; line-height:1.4 !important; }}
+[class*="st-key-tilesel"] button {{ background:rgba(143,138,108,.34) !important; border:2px solid #7d785a !important; }}
 .stButton > button {{ border-radius:999px; border:1.5px solid rgba(150,144,120,.55); background:rgba(190,184,160,.22); font-weight:600; transition: transform .12s; }}
 .stButton > button:hover {{ transform: translateY(-2px); border-color:#8f8a6c; color:#5f5b3f; }}
 .note {{ opacity:.7; font-size:.92rem; margin:.1rem 0 .5rem; }}
@@ -97,6 +100,10 @@ def load(sig):
 
 @st.cache_data(show_spinner="辨識中...")
 def identify(b, mt, _key=None): return identify_ingredients(b, mt, api_key=_key)
+
+
+def _pick(key, i):
+    st.session_state[key] = None if st.session_state.get(key) == i else i
 
 
 def _fill(s): st.session_state['ing'] = s
@@ -223,18 +230,22 @@ if have and mode.startswith('配一餐'):
         with st.container(border=True):
             st.markdown(f'<div class="ttl"><span>菜單 {k}</span></div>', unsafe_allow_html=True)
             st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
+            skey = f"sel_{k}_{p['dishes'][0]['idx']}"
             cols = st.columns(len(p['dishes']))
-            for col, d in zip(cols, p['dishes']):
+            for i, (col, d) in enumerate(zip(cols, p['dishes'])):
                 tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
                 cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
+                chosen = st.session_state.get(skey) == i
                 with col:
-                    with st.container(border=True):
-                        st.markdown(f'<div class="ttl">{cat_icon(d["category"])}<span>{d["name_alt"] if d["subs"] else d["name"]}</span></div>', unsafe_allow_html=True)
-                        st.caption(d['slot'])
-                        st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
-            for d in p['dishes']:
-                with st.expander(f"{d['slot']}:{d['name_alt'] if d['subs'] else d['name']}　看做法與變通"):
-                    card(pd.Series(d), flat=True)
+                    st.button(f"{d['slot']}\n\n**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{k}_{i}_{skey}",
+                              use_container_width=True, on_click=_pick, args=(skey, i))
+                    st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
+            sel = st.session_state.get(skey)
+            if sel is None:
+                st.caption("點上面的菜,看做法與變通")
+            else:
+                st.divider()
+                card(pd.Series(p['dishes'][sel]), flat=True)
     st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
 elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
