@@ -1,7 +1,7 @@
 import hashlib, re
 import pandas as pd, streamlit as st
 import recommend as R
-from recommend import GLOSS, normalize, recommend, identify_ingredients, DEFAULT_PANTRY
+from recommend import GLOSS, normalize, recommend, plan_meal, identify_ingredients, DEFAULT_PANTRY
 
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
 
@@ -120,6 +120,47 @@ def render_steps(steps):
     return "\n\n".join(blocks)
 
 
+def card(r):
+    """一道菜的卡片"""
+    row = df.loc[r['idx']]
+    d = int(r['difficulty']) if pd.notna(r['difficulty']) else 0
+    meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d + '☆' * (5 - d),
+            f"{int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '']
+    with st.container(border=True):
+        _title = r['name_alt'] if r['subs'] and r['name_alt'] != r['name'] else r['name']
+        st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
+        if r['subs'] and r['name_alt'] != r['name']:
+            st.caption(f"變通版(原食譜:{r['name']})")
+        st.caption(" · ".join(m for m in meta if m))
+        if r['missing']:
+            st.markdown(f'<span class="pill buy">需採買 {len(r["missing"])} 樣</span>　{"、".join(r["missing"])}', unsafe_allow_html=True)
+        elif r['subs'] or r['omits']:
+            st.markdown('<span class="pill sub">可變通完成</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="pill ok">食材齊全</span>', unsafe_allow_html=True)
+        for s in r['subs']:
+            st.markdown(f"缺 **{s['need']}** → 可改用你有的 **{s['alt']}**(相似度:{s['level']})  \n"
+                        f":gray[{s['note']}]")
+        for o in r['omits']:
+            st.markdown(f"缺 **{o['need']}** → 可以省略  \n:gray[{o['note']}]")
+        st.markdown("已有:" + "、".join(r['have']))
+        if r['missing_minor']:
+            st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
+            g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
+            if g: st.caption("　".join(g))
+        if r['pantry_subs']:
+            with st.expander(f"沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)"):
+                for x in r['pantry_subs']:
+                    st.markdown(f"**{x['need']}**　{'可替代' if x['kind'] == '替代' else '可省略'}  \n:gray[{x['text']}]")
+        if r['missing_pantry']:
+            st.caption("需要補的調味料:" + "、".join(r['missing_pantry']))
+        with st.expander("查看用量與步驟"):
+            st.markdown("**用量**")
+            st.markdown("\n".join(f"- {a}" for a in row['amounts_tw']))
+            st.markdown("**步驟**")
+            st.markdown(render_steps(row['steps_tw']))
+
+
 R.refresh()
 SIG = data_sig()
 df = load(SIG)
@@ -170,7 +211,23 @@ with st.expander("篩選設定"):
     st.caption("排序:越能用到你輸入的食材、缺料越少越前面,並讓相似的食譜分散開。")
 
 # ---------- 結果 ----------
-if not have:
+mode = st.radio("看法", ['單道菜', '配一餐(主菜+蔬菜+湯)'], horizontal=True, label_visibility='collapsed') if have else '單道菜'
+if have and mode.startswith('配一餐'):
+    plans = plan_meal(df, have, pantry=pantry, use_sub=use_sub)
+    if not plans:
+        st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定</p></div>', unsafe_allow_html=True)
+    for k, p in enumerate(plans, 1):
+        buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
+        with st.container(border=True):
+            st.markdown(f'<div class="ttl"><span>菜單 {k}</span></div>', unsafe_allow_html=True)
+            st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
+            for d in p['dishes']:
+                st.markdown(f"**{d['slot']}**　{d['name_alt'] if d['subs'] else d['name']}")
+        for d in p['dishes']:
+            st.caption(f"菜單 {k}・{d['slot']}")
+            card(pd.Series(d))
+    st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
+elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
     for col, (label, val) in zip(st.columns(len(EXAMPLES)), EXAMPLES):
         col.button(label, on_click=_fill, args=(val,), use_container_width=True)
@@ -193,39 +250,7 @@ else:
         st.markdown(f"**找到 {res.attrs.get('total', len(res))} 道,顯示前 {len(res)} 道**")
         st.caption(f"其中 {n_ok} 道不用買東西(食材齊全 {n_ok - n_sub}、可變通完成 {n_sub}),{len(res) - n_ok} 道需要採買")
     for _, r in res.iterrows():
-        row = df.loc[r['idx']]
-        d = int(r['difficulty']) if pd.notna(r['difficulty']) else 0
-        meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d + '☆' * (5 - d),
-                f"{int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '']
-        with st.container(border=True):
-            _title = r['name_alt'] if r['subs'] and r['name_alt'] != r['name'] else r['name']
-            st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
-            if r['subs'] and r['name_alt'] != r['name']:
-                st.caption(f"變通版(原食譜:{r['name']})")
-            st.caption(" · ".join(m for m in meta if m))
-            if r['missing']:
-                st.markdown(f'<span class="pill buy">需採買 {len(r["missing"])} 樣</span>　{"、".join(r["missing"])}', unsafe_allow_html=True)
-            elif r['subs'] or r['omits']:
-                st.markdown('<span class="pill sub">可變通完成</span>', unsafe_allow_html=True)
-            else:
-                st.markdown('<span class="pill ok">食材齊全</span>', unsafe_allow_html=True)
-            for s in r['subs']:
-                st.markdown(f"缺 **{s['need']}** → 可改用你有的 **{s['alt']}**(相似度:{s['level']})  \n"
-                            f":gray[{s['note']}]")
-            for o in r['omits']:
-                st.markdown(f"缺 **{o['need']}** → 可以省略  \n:gray[{o['note']}]")
-            st.markdown("已有:" + "、".join(r['have']))
-            if r['missing_minor']:
-                st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
-                g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
-                if g: st.caption("　".join(g))
-            if r['missing_pantry']:
-                st.caption("需要補的調味料:" + "、".join(r['missing_pantry']))
-            with st.expander("查看用量與步驟"):
-                st.markdown("**用量**")
-                st.markdown("\n".join(f"- {a}" for a in row['amounts_tw']))
-                st.markdown("**步驟**")
-                st.markdown(render_steps(row['steps_tw']))
+        card(r)
 
 st.divider()
 st.caption(f"食譜資料來源:HowToCook(Unlicense,公有領域)。食材辨識使用 Google Gemini。本網站為專題作品。　資料版本 {SIG}・共 {len(df)} 道")

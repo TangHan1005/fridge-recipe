@@ -6,7 +6,7 @@ t2s = OpenCC('t2s')
 _TERMS = {}
 _STATE = {'stamp': None}
 _A, ALIAS, ALIAS_SORTED, OTHER, PANTRY_ALL = {}, {}, [], [], []
-SUBS, OMIT, GLOSS, MEAT = {}, {}, {}, {}
+SUBS, OMIT, GLOSS, MEAT, PSUBS = {}, {}, {}, {}, {}
 LEVEL_W = {'高': 0.8, '中': 0.6, '低': 0.4}   # 替代食材的相似度權重(完全吻合 = 1)
 
 
@@ -42,11 +42,14 @@ def refresh():
     try:
         raw = json.load(open('substitutes.json', encoding='utf8'))
         SUBS = {k: [tuple(x) for x in v] for k, v in raw.items() if not k.startswith('_')}
-        OMIT.clear(); OMIT.update(raw.get('_omit', {})); GLOSS.clear(); GLOSS.update(raw.get('_gloss', {})); MEAT.clear(); MEAT.update(raw.get('_meat', {}))
+        OMIT.clear(); OMIT.update(raw.get('_omit', {})); GLOSS.clear(); GLOSS.update(raw.get('_gloss', {})); MEAT.clear(); MEAT.update(raw.get('_meat', {})); PSUBS.clear(); PSUBS.update(raw.get('_pantry', {}))
         for lv, note, members in raw.get('_groups', []):     # 同類食材互相可替代(個別寫的優先)
             for a in members:
                 have_alt = {x[0] for x in SUBS.get(a, [])}
                 SUBS.setdefault(a, []).extend((b, lv, note) for b in members if b != a and b not in have_alt)
+        for a, b, lv in raw.get('_learned', []):     # 由食譜資料推算、經人工確認的替代(優先順序最低)
+            if b not in {x[0] for x in SUBS.get(a, [])}:
+                SUBS.setdefault(a, []).append((b, lv, '由食譜資料推算(經人工確認),口味可能略有不同'))
         for k, lst in SUBS.items():            # 肉類互換:寫出具體的時間與調味方向
             SUBS[k] = [(a, lv, _meat_note(k, a) or nt) for a, lv, nt in lst]
     except Exception: SUBS = {}
@@ -153,6 +156,14 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
         solved = {s['need'] for s in subs} | {o['need'] for o in omits}
         if len(miss_c) - len(solved) > max_missing: continue                 # 只有「需採買」的才算缺料;可替代、可省略的不算
         miss_p = set(r['ing_pantry']) - pantry
+        psubs = []                                                           # 缺調味料時的變通:用家裡有的調味料替代,或直接省略
+        if use_sub:
+            avail = set(pantry) | set(have)
+            for m in sorted(miss_p):
+                for e in PSUBS.get(m, []):
+                    if all(q in avail for q in e['req']):
+                        psubs.append(dict(need=m, kind=e['kind'], text=e['text'])); break
+        miss_p = miss_p - {x['need'] for x in psubs}
         if strict_pantry and miss_p: continue
         miss_m = minor - set(have)                                           # 副食材:缺了不影響篩選,只提醒
         cov = (len(hit_c) + w) / len(main_c)  # 這道菜的食材,你有幾成(替代品依相似度打折)
@@ -166,7 +177,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
                           have=sorted(h for h in have if SAME.get(h, h) in hit_c),
                           missing=sorted(x for x in orig if SAME.get(x, x) in miss_c and SAME.get(x, x) not in solved),
                           subs=subs, omits=omits, name_alt=name_alt, n_unsolved=len(miss_c) - len(solved),
-                          missing_pantry=sorted(miss_p), missing_minor=sorted(miss_m),
+                          missing_pantry=sorted(miss_p), pantry_subs=psubs, missing_minor=sorted(miss_m),
                           n_miss=len(miss_c), n_hit=len(hit_c), n_miss_p=len(miss_p), n_minor=len(miss_m),
                           score=round(score, 3), _main=main_c, _hit=hit_c, _key=frozenset(main_c)))
     if not cands: return pd.DataFrame()
@@ -192,6 +203,48 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
             maxsim[k] = max(maxsim[k], len(m1 & m2) / len(m1 | m2))
     out = pd.DataFrame([{k: v for k, v in cands[k].items() if not k.startswith('_')} for k in selected])
     out.attrs['total'] = len(cands)               # 符合條件的食譜總數
+    return out
+
+
+
+MEAL_SLOTS = [('主菜', ['meat_dish', 'aquatic']), ('蔬菜', ['vegetable_dish']), ('湯', ['soup'])]
+
+
+def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True):
+    """配一餐:主菜 + 蔬菜 + 湯。目標是「用掉最多你有的食材、要另外買的最少」。
+    每個位置先挑出可做的候選,再把所有組合的分數算出來(用到的食材越多越好,要採買的越少越好)。
+    回傳 [dict(dishes=[(位置, 食譜列)...], used=[...], buy=[...], score=...)],組合之間主菜不重複。"""
+    have_c = _c(have)
+    if not have_c: return []
+    pools = []
+    for label, cats in MEAL_SLOTS:
+        d = recommend(df, have, max_missing=2, top_n=per_slot, pantry=pantry, hide=hide, categories=cats,
+                      use_sub=use_sub, exclude=exclude, diversity=False)
+        rows = [] if d.empty else [dict(r, slot=label) for r in d.to_dict('records')]
+        pools.append(rows)
+    if not pools[0]: return []
+    import itertools
+    def used_of(r): return _c(r['have']) | {_c([s['alt']]).pop() for s in r['subs']}
+    def buy_of(r): return set(r['missing'])
+    plans = []
+    options = [p + [None] for p in pools[1:]]      # 蔬菜、湯可以沒有(找不到合適的就空著)
+    for main in pools[0]:
+        for combo in itertools.product(*options):
+            dishes = [main] + [x for x in combo if x]
+            used = set().union(*(used_of(x) for x in dishes)) & have_c
+            buy = set().union(*(buy_of(x) for x in dishes))
+            n_extra = len(dishes) - 1
+            score = len(used) / len(have_c) - 0.12 * len(buy) + 0.15 * n_extra - 0.1 * sum(x['n_unsolved'] for x in dishes) * 0
+            # 同一樣食材重複出現在多道菜,稍微扣分(讓食材分散到不同道菜)
+            dup = sum(len(used_of(x) & used_of(y)) for x, y in itertools.combinations(dishes, 2))
+            score -= 0.03 * dup
+            plans.append(dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3)))
+    plans.sort(key=lambda p: -p['score'])
+    out, mains = [], set()
+    for p in plans:
+        if p['dishes'][0]['idx'] in mains: continue
+        mains.add(p['dishes'][0]['idx']); out.append(p)
+        if len(out) >= n_plans: break
     return out
 
 
