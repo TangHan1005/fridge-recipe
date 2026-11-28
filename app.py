@@ -223,22 +223,18 @@ if have and mode.startswith('配一餐'):
         with st.container(border=True):
             st.markdown(f'<div class="ttl"><span>菜單 {k}</span></div>', unsafe_allow_html=True)
             st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
+            cols = st.columns(len(p['dishes']))
+            for col, d in zip(cols, p['dishes']):
+                tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
+                cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
+                with col:
+                    with st.container(border=True):
+                        st.markdown(f'<div class="ttl">{cat_icon(d["category"])}<span>{d["name_alt"] if d["subs"] else d["name"]}</span></div>', unsafe_allow_html=True)
+                        st.caption(d['slot'])
+                        st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
             for d in p['dishes']:
-                st.markdown(f"**{d['slot']}**　{d['name_alt'] if d['subs'] else d['name']}")
-        cols = st.columns(len(p['dishes']))
-        for col, d in zip(cols, p['dishes']):
-            tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
-            cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
-            with col:
-                with st.container(border=True):
-                    st.markdown(f'<div class="ttl">{cat_icon(d["category"])}<span>{d["name_alt"] if d["subs"] else d["name"]}</span></div>', unsafe_allow_html=True)
-                    st.caption(d['slot'])
-                    st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
-        with st.expander(f"菜單 {k}:看做法與變通"):
-            for d in p['dishes']:
-                st.markdown(f"#### {d['slot']}")
-                card(pd.Series(d), flat=True)
-                st.divider()
+                with st.expander(f"{d['slot']}:{d['name_alt'] if d['subs'] else d['name']}　看做法與變通"):
+                    card(pd.Series(d), flat=True)
     st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
 elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
