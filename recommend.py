@@ -6,6 +6,7 @@ t2s = OpenCC('t2s')
 _TERMS = {}
 _STATE = {'stamp': None}
 _A, ALIAS, ALIAS_SORTED, OTHER, PANTRY_ALL = {}, {}, [], [], []
+SAUCE_S = []
 SUBS, OMIT, GLOSS, MEAT, PSUBS = {}, {}, {}, {}, {}
 LEVEL_W = {'高': 0.8, '中': 0.6, '低': 0.4}   # 替代食材的相似度權重(完全吻合 = 1)
 
@@ -53,6 +54,8 @@ def refresh():
         for k, lst in SUBS.items():            # 肉類互換:寫出具體的時間與調味方向
             SUBS[k] = [(a, lv, _meat_note(k, a) or nt) for a, lv, nt in lst]
     except Exception: SUBS = {}
+    global SAUCE_S
+    SAUCE_S = sorted({t2s.convert(x).lower() for x in _A.get('SAUCE', [])}, key=len, reverse=True)
     PANTRY_ALL = list(_A['PANTRY'])        # 調味料清單(給網頁勾選用)
     _TERMS.clear()
     _STATE['stamp'] = stamp
@@ -67,11 +70,14 @@ def normalize(text):
     orig = unicodedata.normalize('NFKC', text)
     text = t2s.convert(orig).lower()
     found = [o for o in OTHER if o in orig]
+    found = [f for f in found if not any(f != g and f in g for g in found)]     # 例如同時比對到「百香果」和「香果」,只留較長的
     # 單獨打「奶油」:台灣多半指固態的奶油(黃油),也可能是鮮奶油一類,兩種都算
     bare = r'(?<![鲜淡重])奶油(?!乳酪|奶酪|芝士)'
     if re.search(bare, text):
         found += ['奶油', '黃油']
         text = re.sub(bare, '、', text)
+    for sa in SAUCE_S:                      # 醬料、酒、醋這類調味品(蠔油、番茄醬、米酒…)不要當成食材(蠔、番茄、米)
+        text = text.replace(sa, '、')
     for a in ALIAS_SORTED:
         if a in text:
             found.append(ALIAS[a]); text = text.replace(a, '、')
