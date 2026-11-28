@@ -210,7 +210,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
 MEAL_SLOTS = [('主菜', ['meat_dish', 'aquatic']), ('蔬菜', ['vegetable_dish']), ('湯', ['soup'])]
 
 
-def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True):
+def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True, max_missing=2, strict_pantry=False, must_use=None):
     """配一餐:主菜 + 蔬菜 + 湯。目標是「用掉最多你有的食材、要另外買的最少」。
     每個位置先挑出可做的候選,再把所有組合的分數算出來(用到的食材越多越好,要採買的越少越好)。
     回傳 [dict(dishes=[(位置, 食譜列)...], used=[...], buy=[...], score=...)],組合之間主菜不重複。"""
@@ -218,7 +218,7 @@ def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=
     if not have_c: return []
     pools = []
     for label, cats in MEAL_SLOTS:
-        d = recommend(df, have, max_missing=2, top_n=per_slot, pantry=pantry, hide=hide, categories=cats,
+        d = recommend(df, have, max_missing=max_missing, top_n=per_slot, pantry=pantry, strict_pantry=strict_pantry, hide=hide, categories=cats,
                       use_sub=use_sub, exclude=exclude, diversity=False)
         rows = [] if d.empty else [dict(r, slot=label) for r in d.to_dict('records')]
         pools.append(rows)
@@ -239,6 +239,7 @@ def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=
             dup = sum(len(used_of(x) & used_of(y)) for x, y in itertools.combinations(dishes, 2))
             score -= 0.03 * dup
             plans.append(dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3)))
+    if must_use: plans = [p for p in plans if _c(must_use) <= set(p['used'])]     # 指定一定要用到的食材,整餐合起來要用到
     plans.sort(key=lambda p: -p['score'])
     out, mains = [], set()
     for p in plans:

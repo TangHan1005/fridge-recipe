@@ -222,9 +222,9 @@ with st.expander("篩選設定"):
 # ---------- 結果 ----------
 mode = st.radio("看法", ['單道菜', '配一餐(主菜+蔬菜+湯)'], horizontal=True, label_visibility='collapsed') if have else '單道菜'
 if have and mode.startswith('配一餐'):
-    plans = plan_meal(df, have, pantry=pantry, use_sub=use_sub)
+    plans = plan_meal(df, have, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must, hide=None)
     if not plans:
-        st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定</p></div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定(例如取消「只顯示現有食材可完成的」、提高可採買的樣數)</p></div>', unsafe_allow_html=True)
     for k, p in enumerate(plans, 1):
         buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
         with st.container(border=True):
