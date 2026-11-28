@@ -51,6 +51,8 @@ def cat_icon(cat):
 
 
 st.markdown(f"""<style>
+@import url('https://fonts.googleapis.com/css2?family=Huninn&display=swap');
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not(svg):not(path) {{ font-family: 'Huninn', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; }}
 .block-container {{ padding-top: 4rem; max-width: 760px; }}
 footer {{ visibility: hidden; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
