@@ -231,21 +231,16 @@ if have and mode.startswith('配一餐'):
             st.markdown(f'<div class="ttl"><span>菜單 {k}</span></div>', unsafe_allow_html=True)
             st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
             skey = f"sel_{k}_{p['dishes'][0]['idx']}"
-            cols = st.columns(len(p['dishes']))
-            for i, (col, d) in enumerate(zip(cols, p['dishes'])):
+            for i, d in enumerate(p['dishes']):
                 tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
                 cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
                 chosen = st.session_state.get(skey) == i
-                with col:
-                    st.button(f"{d['slot']}\n\n**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{k}_{i}_{skey}",
-                              use_container_width=True, on_click=_pick, args=(skey, i))
-                    st.markdown(f'<span class="pill {cls}">{tier}</span>', unsafe_allow_html=True)
-            sel = st.session_state.get(skey)
-            if sel is None:
-                st.caption("點上面的菜,看做法與變通")
-            else:
-                st.divider()
-                card(pd.Series(p['dishes'][sel]), flat=True)
+                st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{k}_{i}_{skey}",
+                          use_container_width=True, on_click=_pick, args=(skey, i))
+                st.markdown(f'<span class="pill {cls}">{tier}</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看做法</span>' if not chosen else ''), unsafe_allow_html=True)
+                if chosen:                                   # 做法直接展開在這道菜下面,再接下一道
+                    with st.container(border=True):
+                        card(pd.Series(d), flat=True)
     st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
 elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
