@@ -54,13 +54,13 @@ st.markdown(f"""<style>
 .block-container {{ padding-top: 4rem; max-width: 760px; }}
 footer {{ visibility: hidden; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
-.stApp {{ background-image: linear-gradient(180deg, rgba(212,176,120,.30) 0px, rgba(212,176,120,.10) 380px, rgba(212,176,120,.06) 100%); }}
-[data-testid="stVerticalBlockBorderWrapper"] {{ background: rgba(255,250,240,.10); border-color: rgba(179,146,106,.38) !important; }}
-div[data-baseweb="input"]:focus-within {{ border-color:#b3926a !important; }}
+.stApp {{ background-image: linear-gradient(180deg, rgba(190,184,160,.42) 0px, rgba(190,184,160,.16) 380px, rgba(190,184,160,.08) 100%); }}
+[data-testid="stVerticalBlockBorderWrapper"] {{ background: rgba(255,250,240,.10); border-color: rgba(150,144,120,.38) !important; }}
+div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 .hero {{ display:flex; align-items:center; gap:14px; margin-bottom:.2rem; }}
 .hero h1 a, .hero [data-testid="stHeaderActionElements"] {{ display:none !important; }}
 .hero h1 {{ margin:0; padding:0 !important; font-size:2.1rem; letter-spacing:.03em; font-weight:800; }}
-.hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(212,176,120,.55) 62%); padding:0 .15em; }}
+.hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(205,192,140,.6) 62%); padding:0 .15em; }}
 .hero-sub {{ opacity:.7; margin:.1rem 0 1.2rem 66px; font-size:.95rem; }}
 .parade {{ display:flex; justify-content:center; align-items:flex-end; gap:6px; flex-wrap:wrap; }}
 .bob, .bobwrap {{ animation: bob 2.8s ease-in-out infinite; }}
@@ -75,8 +75,8 @@ div[data-baseweb="input"]:focus-within {{ border-color:#b3926a !important; }}
 .ttl {{ display:flex; align-items:center; gap:10px; font-size:1.3rem; font-weight:800; margin:.1rem 0 .15rem; line-height:1.3; }}
 .ci {{ width:38px; height:38px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none; }}
 [data-testid="stVerticalBlockBorderWrapper"] {{ border-radius:16px; }}
-.stButton > button {{ border-radius:999px; border:1.5px solid rgba(179,146,106,.55); background:rgba(212,176,120,.16); font-weight:600; transition: transform .12s; }}
-.stButton > button:hover {{ transform: translateY(-2px); border-color:#b3926a; color:#85622b; }}
+.stButton > button {{ border-radius:999px; border:1.5px solid rgba(150,144,120,.55); background:rgba(190,184,160,.22); font-weight:600; transition: transform .12s; }}
+.stButton > button:hover {{ transform: translateY(-2px); border-color:#8f8a6c; color:#5f5b3f; }}
 .note {{ opacity:.7; font-size:.92rem; margin:.1rem 0 .5rem; }}
 </style>""", unsafe_allow_html=True)
 
