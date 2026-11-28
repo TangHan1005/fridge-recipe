@@ -210,7 +210,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
 MEAL_SLOTS = [('主菜', ['meat_dish', 'aquatic']), ('蔬菜', ['vegetable_dish']), ('湯', ['soup'])]
 
 
-def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True, max_missing=2, strict_pantry=False, must_use=None):
+def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True, max_missing=2, strict_pantry=False, must_use=None, skip=None, cap=None):
     """配一餐:主菜 + 蔬菜 + 湯。目標是「用掉最多你有的食材、要另外買的最少」。
     每個位置先挑出可做的候選,再把所有組合的分數算出來(用到的食材越多越好,要採買的越少越好)。
     回傳 [dict(dishes=[(位置, 食譜列)...], used=[...], buy=[...], score=...)],組合之間主菜不重複。"""
@@ -220,7 +220,7 @@ def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=
     for label, cats in MEAL_SLOTS:
         d = recommend(df, have, max_missing=max_missing, top_n=per_slot, pantry=pantry, strict_pantry=strict_pantry, hide=hide, categories=cats,
                       use_sub=use_sub, exclude=exclude, diversity=False)
-        rows = [] if d.empty else [dict(r, slot=label) for r in d.to_dict('records')]
+        rows = [] if d.empty else [dict(r, slot=label) for r in d.to_dict('records') if r['idx'] not in (skip or ())]
         pools.append(rows)
     if not pools[0]: return []
     import itertools
@@ -234,11 +234,14 @@ def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=
             used = set().union(*(used_of(x) for x in dishes)) & have_c
             buy = set().union(*(buy_of(x) for x in dishes))
             n_extra = len(dishes) - 1
-            score = len(used) / len(have_c) - 0.12 * len(buy) + 0.15 * n_extra - 0.1 * sum(x['n_unsolved'] for x in dishes) * 0
+            u = len(used)
+            score = (min(u, cap) if cap else u) / len(have_c) - 0.12 * len(buy) + 0.15 * n_extra
+            if cap: score -= 0.15 * max(0, u - cap)       # 連續配餐時,一餐不要把食材一次用光,留一些給後面的餐
             # 同一樣食材重複出現在多道菜,稍微扣分(讓食材分散到不同道菜)
             dup = sum(len(used_of(x) & used_of(y)) for x, y in itertools.combinations(dishes, 2))
             score -= 0.03 * dup
-            plans.append(dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3)))
+            kc = [x['kcal'] for x in dishes if x['kcal'] == x['kcal'] and x['kcal'] is not None]
+            plans.append(dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3), kcal=int(sum(kc)), kcal_missing=len(dishes) - len(kc)))
     if must_use: plans = [p for p in plans if _c(must_use) <= set(p['used'])]     # 指定一定要用到的食材,整餐合起來要用到
     plans.sort(key=lambda p: -p['score'])
     out, mains = [], set()
@@ -247,6 +250,25 @@ def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=
         mains.add(p['dishes'][0]['idx']); out.append(p)
         if len(out) >= n_plans: break
     return out
+
+
+
+def plan_week(df, have, n_meals=3, **kw):
+    """連續配幾餐:每餐用到的食材視為「吃掉了」,下一餐用剩下的食材接著配;
+    需要採買的食材最後合併成一張清單(標出是哪一餐要用)。
+    回傳 dict(meals=[plan...], shopping={食材: [第幾餐...]}, left=[沒用到的食材])"""
+    remaining, skip, meals, shopping = list(have), set(), [], {}
+    cap = max(3, -(-len(_c(have)) // n_meals) + 1)         # 平均每餐大約用幾樣
+    for i in range(n_meals):
+        if not remaining: break
+        ps = plan_meal(df, remaining, n_plans=1, skip=skip, cap=cap, **kw)
+        if not ps or not ps[0]['used']: break
+        p = ps[0]; meals.append(p)
+        skip |= {d['idx'] for d in p['dishes']}
+        used = set(p['used'])
+        remaining = [h for h in remaining if SAME.get(h, h) not in used]
+        for b in p['buy']: shopping.setdefault(b, []).append(len(meals))
+    return dict(meals=meals, shopping=shopping, left=remaining)
 
 
 def _get_key(user_key=None):

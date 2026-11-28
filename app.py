@@ -1,7 +1,7 @@
 import hashlib, re, contextlib
 import pandas as pd, streamlit as st
 import recommend as R
-from recommend import GLOSS, normalize, recommend, plan_meal, identify_ingredients, DEFAULT_PANTRY
+from recommend import GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY
 
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
 
@@ -100,6 +100,30 @@ def load(sig):
 
 @st.cache_data(show_spinner="辨識中...")
 def identify(b, mt, _key=None): return identify_ingredients(b, mt, api_key=_key)
+
+
+DIET_SEA = ['蝦', '魚', '螃蟹', '花枝', '蛤蜊', '生蠔', '海參']
+DIET_POULTRY = ['雞肉', '雞胸肉', '雞腿', '雞翅', '雞爪', '鴨肉', '兔肉', '半隻雞', '雞', '雞湯']
+DIET_PORK = ['豬肉', '五花肉', '排骨', '豬蹄', '豬肝', '豬前肘', '培根', '火腿']
+DIET = {'不吃豬肉': DIET_PORK, '不吃牛肉': ['牛肉'], '不吃羊肉': ['羊肉'], '不吃雞鴨肉': DIET_POULTRY, '不吃海鮮': DIET_SEA,
+        '蛋奶素(不吃肉與海鮮)': DIET_PORK + ['牛肉', '羊肉', '肉類'] + DIET_POULTRY + DIET_SEA}
+
+
+DIET_PAT = {      # 除了食材分類,也直接檢查用量文字,抓得到火腿腸、蠔油、雞精、高湯、絞肉這類藏著的成分
+    '不吃豬肉': r'豬|五花|排骨|培根|火腿|絞肉|肉末|肉餡|臘腸|香腸',
+    '不吃牛肉': r'牛(?![奶乳]|油果)',
+    '不吃羊肉': r'羊',
+    '不吃雞鴨肉': r'雞(?!蛋)|鴨(?!蛋)|鵝',
+    '不吃海鮮': r'魚|蝦|蟹|蛤|蠔|蚵|花枝|魷|海參|干貝|鮭|鱸|章魚|海鮮',
+    '蛋奶素(不吃肉與海鮮)': r'肉(?![桂豆])|豬|牛(?![奶乳]|油果)|羊|雞(?!蛋)|鴨(?!蛋)|鵝|魚|蝦|蟹|蛤|蠔|蚵|花枝|魷|海參|干貝|鮭|鱸|章魚|海鮮|培根|火腿|臘腸|香腸|排骨|高湯|骨',
+}
+
+
+def diet_filter(d, diets):
+    if not diets: return d
+    pat = re.compile('|'.join(DIET_PAT[x] for x in diets))
+    txt = d['name_tw'].astype(str) + ' ' + d['amounts_tw'].map(lambda a: ' '.join(map(str, a)))
+    return d[~txt.map(lambda t: bool(pat.search(t)))]
 
 
 def _pick(key, i):
@@ -209,7 +233,10 @@ with st.expander("篩選設定"):
     miss_n = c1.slider("最多需採買幾樣主食材(可替代、可省略的不算)", 0, 4, 2)
     top_n = c2.slider("最多顯示幾道菜", 5, 50, 20)
     cat_keys = st.multiselect("料理類型(不選 = 全部)", list(CAT_NAME), format_func=lambda k: CAT_NAME[k])
-    must = st.multiselect("一定要用到的食材(選填)", have) if have else []
+    must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have) if have else []
+    diet = st.multiselect("飲食限制(選填)", list(DIET), help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
+    excl = sorted({x for d_ in diet for x in DIET[d_]})
+    dfx = diet_filter(df, diet)
     pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
     strict = st.checkbox("只推薦「調味料我都有」的食譜", value=False)
     only_ready = st.checkbox("只顯示現有食材可完成的", value=False, help="包含食材都齊全的,以及用替代或省略就能煮的菜")
@@ -220,35 +247,63 @@ with st.expander("篩選設定"):
     st.caption("排序:越能用到你輸入的食材、缺料越少越前面,並讓相似的食譜分散開。")
 
 # ---------- 結果 ----------
-mode = st.radio("看法", ['單道菜', '配一餐(主菜+蔬菜+湯)'], horizontal=True, label_visibility='collapsed') if have else '單道菜'
-if have and mode.startswith('配一餐'):
-    plans = plan_meal(df, have, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must, hide=None)
+mode = st.radio("看法", ['單道菜', '配一餐', '連續配餐'], horizontal=True, label_visibility='collapsed', help="配一餐:主菜+蔬菜+湯。連續配餐:連續配好幾餐,並列出要採買的食材。") if have else '單道菜'
+
+
+def render_menu(p, title, kk):
+    """一份菜單:大方塊裡是三道菜,點哪道,做法就展開在那道菜下面"""
+    buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
+    with st.container(border=True):
+        st.markdown(f'<div class="ttl"><span>{title}</span></div>', unsafe_allow_html=True)
+        st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
+        skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
+        for i, d in enumerate(p['dishes']):
+            tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
+            cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
+            chosen = st.session_state.get(skey) == i
+            st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{kk}_{i}_{skey}",
+                      use_container_width=True, on_click=_pick, args=(skey, i))
+            st.markdown(f'<span class="pill {cls}">{tier}</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看做法</span>' if not chosen else ''), unsafe_allow_html=True)
+            if chosen:
+                with st.container(border=True):
+                    card(pd.Series(d), flat=True)
+
+
+_mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must)
+if have and mode == '配一餐':
+    plans = plan_meal(dfx, have, **_mkw)
     if not plans:
         st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定(例如取消「只顯示現有食材可完成的」、提高可採買的樣數)</p></div>', unsafe_allow_html=True)
     for k, p in enumerate(plans, 1):
-        buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
-        with st.container(border=True):
-            st.markdown(f'<div class="ttl"><span>菜單 {k}</span></div>', unsafe_allow_html=True)
-            st.markdown(f"用到你的 **{len(p['used'])}** 樣食材:{'、'.join(p['used'])}  \n需另外採買:{buy}")
-            skey = f"sel_{k}_{p['dishes'][0]['idx']}"
-            for i, d in enumerate(p['dishes']):
-                tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
-                cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
-                chosen = st.session_state.get(skey) == i
-                st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{k}_{i}_{skey}",
-                          use_container_width=True, on_click=_pick, args=(skey, i))
-                st.markdown(f'<span class="pill {cls}">{tier}</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看做法</span>' if not chosen else ''), unsafe_allow_html=True)
-                if chosen:                                   # 做法直接展開在這道菜下面,再接下一道
-                    with st.container(border=True):
-                        card(pd.Series(d), flat=True)
+        render_menu(p, f"菜單 {k}", k)
     st.caption("配法:讓三道菜合起來用到最多你有的食材、要另外買的最少,三套菜單的主菜不重複。")
+elif have and mode == '連續配餐':
+    n_meals = st.slider("要配幾餐", 2, 5, 3)
+    wk = plan_week(dfx, have, n_meals=n_meals, **_mkw)
+    if not wk['meals']:
+        st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出菜單<br>試著多輸入幾樣食材,或放寬篩選設定</p></div>', unsafe_allow_html=True)
+    else:
+        with st.container(border=True):
+            st.markdown(f'<div class="ttl"><span>採買清單</span></div>', unsafe_allow_html=True)
+            if wk['shopping']:
+                for name, ms in wk['shopping'].items():
+                    st.markdown(f"- **{name}**(第 {'、'.join(map(str, ms))} 餐用)")
+            else:
+                st.markdown("這幾餐都不用另外買東西")
+            if wk['left']:
+                st.caption("沒用到的食材:" + "、".join(wk['left']))
+            if len(wk['meals']) < n_meals:
+                st.caption(f"你的食材只夠排 {len(wk['meals'])} 餐")
+        for k, p in enumerate(wk['meals'], 1):
+            render_menu(p, f"第 {k} 餐", f"w{k}")
+    st.caption("做法:每一餐用掉的食材就從清單扣掉,下一餐用剩下的接著配;一餐不會把食材一次用光。這裡假設每樣食材你只有一份。")
 elif not have:
     st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
     for col, (label, val) in zip(st.columns(len(EXAMPLES)), EXAMPLES):
         col.button(label, on_click=_fill, args=(val,), use_container_width=True)
 else:
-    res = recommend(df, have, max_missing=miss_n, top_n=200 if (only_ready or sort_by != '推薦(預設)') else top_n, pantry=pantry, strict_pantry=strict,
-                    must_use=must, categories=cat_keys or None, use_sub=use_sub)
+    res = recommend(dfx, have, max_missing=miss_n, top_n=200 if (only_ready or sort_by != '推薦(預設)') else top_n, pantry=pantry, strict_pantry=strict,
+                    must_use=must, categories=cat_keys or None, use_sub=use_sub, exclude=excl)
     if not res.empty and (only_ready or sort_by != '推薦(預設)'):
         total = res.attrs.get('total')
         if only_ready: res = res[res['n_unsolved'] == 0]
