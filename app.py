@@ -51,9 +51,9 @@ def cat_icon(cat):
 
 
 st.markdown(f"""<style>
-@import url('https://fonts.googleapis.com/css2?family=Huninn&display=swap');
-.stApp, .stApp *:not([data-testid="stIconMaterial"]):not(svg):not(path) {{ font-family: 'Huninn', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; }}
-.block-container {{ padding-top: 4rem; max-width: 760px; }}
+@import url('https://fonts.googleapis.com/css2?family=Chiron+GoRound+TC:wght@400;700&display=swap');
+.stApp, .stApp *:not([data-testid="stIconMaterial"]):not(svg):not(path) {{ font-family: 'Chiron GoRound TC', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; }}
+.block-container {{ padding-top: 5.2rem; max-width: 760px; }}
 footer {{ visibility: hidden; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
 .stApp {{ background-image: linear-gradient(180deg, rgba(190,184,160,.42) 0px, rgba(190,184,160,.16) 380px, rgba(190,184,160,.08) 100%); }}
@@ -61,7 +61,7 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 .hero {{ display:flex; align-items:center; gap:14px; margin-bottom:.2rem; }}
 .hero h1 a, .hero [data-testid="stHeaderActionElements"] {{ display:none !important; }}
-.hero h1 {{ margin:0; padding:0 !important; font-size:2.1rem; letter-spacing:.03em; font-weight:800; }}
+.hero h1 {{ margin:0; padding:0 !important; font-size:clamp(1.55rem, 7vw, 2.1rem); letter-spacing:.03em; font-weight:800; }}
 .hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(205,192,140,.6) 62%); padding:0 .15em; }}
 .hero-sub {{ opacity:.7; margin:.1rem 0 1.2rem 66px; font-size:.95rem; }}
 .parade {{ display:flex; justify-content:center; align-items:flex-end; gap:6px; flex-wrap:wrap; }}
