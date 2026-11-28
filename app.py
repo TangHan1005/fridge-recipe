@@ -13,7 +13,7 @@ EXAMPLES = [('雞蛋 + 番茄', '雞蛋 番茄'), ('雞肉 + 洋蔥 + 馬鈴薯'
 st.set_page_config(page_title="智慧冰箱食譜", page_icon="🧊")
 
 ACCENT = "#2f7d6b"
-INK = "#3b2f2f"
+INK = "#5a4a42"
 
 
 def _face(cx, cy, mood="happy", k=1.0):
@@ -22,68 +22,61 @@ def _face(cx, cy, mood="happy", k=1.0):
              else f'<path d="M{cx-4*k} {cy+6*k}q{4*k} -{4*k} {8*k} 0" />')
     return (f'<g stroke="{INK}" stroke-width="{1.8*k}" stroke-linecap="round" fill="none">{mouth}</g>'
             f'<circle cx="{cx-6*k}" cy="{cy-2*k}" r="{1.9*k}" fill="{INK}"/><circle cx="{cx+6*k}" cy="{cy-2*k}" r="{1.9*k}" fill="{INK}"/>'
-            f'<circle cx="{cx-10*k}" cy="{cy+3*k}" r="{2.4*k}" fill="#ff8fa3" opacity=".55"/><circle cx="{cx+10*k}" cy="{cy+3*k}" r="{2.4*k}" fill="#ff8fa3" opacity=".55"/>')
+            f'<circle cx="{cx-10*k}" cy="{cy+3*k}" r="{2.4*k}" fill="#e3a99b" opacity=".55"/><circle cx="{cx+10*k}" cy="{cy+3*k}" r="{2.4*k}" fill="#e3a99b" opacity=".55"/>')
 
 
 def _svg(inner, w=64, h=64, vb="0 0 64 64", cls=""):
     return f'<svg class="{cls}" width="{w}" height="{h}" viewBox="{vb}" xmlns="http://www.w3.org/2000/svg">{inner}</svg>'
 
 
-EGG = _svg(f'<ellipse cx="32" cy="36" rx="18" ry="22" fill="#fff6df" stroke="#e9c98c" stroke-width="2"/>' + _face(32, 36))
-TOMATO = _svg('<circle cx="32" cy="37" r="21" fill="#ef5b4c"/><path d="M32 17l-7-5 2 7-8 1 8 4zM32 17l7-5-2 7 8 1-8 4z" fill="#4fae5a"/>'
+EGG = _svg(f'<ellipse cx="32" cy="36" rx="18" ry="22" fill="#fff6df" stroke="#d9c3a0" stroke-width="2"/>' + _face(32, 36))
+TOMATO = _svg('<circle cx="32" cy="37" r="21" fill="#cf8a72"/><path d="M32 17l-7-5 2 7-8 1 8 4zM32 17l7-5-2 7 8 1-8 4z" fill="#8fa886"/>'
               '<ellipse cx="24" cy="28" rx="4" ry="2.4" fill="#fff" opacity=".35" transform="rotate(-30 24 28)"/>' + _face(32, 40))
-CARROT = _svg('<path d="M21 20c4-5 18-5 22 0L35 57c-1 3-5 3-6 0z" fill="#f59a23"/><path d="M26 17c-3-6 0-10 3-11 1 4 1 7 0 11zM32 16c-1-7 3-11 5-12 1 5 0 8-2 12zM38 17c1-5 5-8 8-8-1 4-3 7-6 9z" fill="#4fae5a"/>'
-              '<path d="M27 33h5M33 42h4" stroke="#d4790a" stroke-width="1.6" stroke-linecap="round"/>' + _face(32, 29, k=0.8))
-BROCCOLI = _svg('<path d="M26 34h12l2 21a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3z" fill="#b6dd7a"/><circle cx="21" cy="27" r="10" fill="#4fae5a"/><circle cx="32" cy="20" r="12" fill="#5cbd66"/><circle cx="43" cy="27" r="10" fill="#4fae5a"/><circle cx="32" cy="31" r="9" fill="#5cbd66"/>' + _face(32, 46, k=0.75))
-FISH = _svg('<path d="M10 32c7-12 24-14 34-4l10-8v24l-10-8c-10 10-27 8-34-4z" fill="#6ec1e4"/><path d="M44 28l10-8v24l-10-8z" fill="#4aa6cf"/><path d="M22 24c4 4 4 12 0 16" fill="none" stroke="#4aa6cf" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="30" r="2.2" fill="#3b2f2f"/><path d="M12 35q3 3 6 0" stroke="#3b2f2f" stroke-width="1.7" fill="none" stroke-linecap="round"/><circle cx="21" cy="35" r="2.3" fill="#ff8fa3" opacity=".6"/>')
-FRIDGE_ICON = _svg('<rect x="13" y="4" width="38" height="56" rx="11" fill="#8fe0cc" stroke="#2f7d6b" stroke-width="2.4"/><path d="M13 28h38" stroke="#2f7d6b" stroke-width="2.4"/><rect x="42" y="14" width="3.4" height="8" rx="1.7" fill="#2f7d6b"/><rect x="42" y="34" width="3.4" height="12" rx="1.7" fill="#2f7d6b"/>' + _face(28, 16, k=0.8)
-                   + '<circle cx="26" cy="44" r="5" fill="#ef5b4c"/><path d="M26 39l2-3" stroke="#2f7d6b" stroke-width="1.6" stroke-linecap="round"/>', 52, 52, cls="bob")
+CARROT = _svg('<path d="M21 20c4-5 18-5 22 0L35 57c-1 3-5 3-6 0z" fill="#d9a066"/><path d="M26 17c-3-6 0-10 3-11 1 4 1 7 0 11zM32 16c-1-7 3-11 5-12 1 5 0 8-2 12zM38 17c1-5 5-8 8-8-1 4-3 7-6 9z" fill="#8fa886"/>'
+              '<path d="M27 33h5M33 42h4" stroke="#b9803f" stroke-width="1.6" stroke-linecap="round"/>' + _face(32, 29, k=0.8))
+BROCCOLI = _svg('<path d="M26 34h12l2 21a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3z" fill="#cfd9b0"/><circle cx="21" cy="27" r="10" fill="#8fa886"/><circle cx="32" cy="20" r="12" fill="#a3b896"/><circle cx="43" cy="27" r="10" fill="#8fa886"/><circle cx="32" cy="31" r="9" fill="#a3b896"/>' + _face(32, 46, k=0.75))
+FISH = _svg('<path d="M10 32c7-12 24-14 34-4l10-8v24l-10-8c-10 10-27 8-34-4z" fill="#8fb0b8"/><path d="M44 28l10-8v24l-10-8z" fill="#6f97a1"/><path d="M22 24c4 4 4 12 0 16" fill="none" stroke="#6f97a1" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="30" r="2.2" fill="#5a4a42"/><path d="M12 35q3 3 6 0" stroke="#5a4a42" stroke-width="1.7" fill="none" stroke-linecap="round"/><circle cx="21" cy="35" r="2.3" fill="#e3a99b" opacity=".6"/>')
+FRIDGE_ICON = _svg('<rect x="13" y="4" width="38" height="56" rx="11" fill="#bcd1c4" stroke="#6e8b78" stroke-width="2.4"/><path d="M13 28h38" stroke="#6e8b78" stroke-width="2.4"/><rect x="42" y="14" width="3.4" height="8" rx="1.7" fill="#6e8b78"/><rect x="42" y="34" width="3.4" height="12" rx="1.7" fill="#6e8b78"/>' + _face(28, 16, k=0.8)
+                   + '<circle cx="26" cy="44" r="5" fill="#cf8a72"/><path d="M26 39l2-3" stroke="#6e8b78" stroke-width="1.6" stroke-linecap="round"/>', 52, 52, cls="bob")
 EMPTY_ART = '<div class="parade">' + "".join(f'<div class="bobwrap" style="animation-delay:{i*0.35}s">{x}</div>' for i, x in enumerate([EGG, TOMATO, CARROT, BROCCOLI, FISH])) + '</div>'
-NOTFOUND_ART = '<div class="parade">' + _svg('<circle cx="32" cy="37" r="21" fill="#ef5b4c"/><path d="M32 17l-7-5 2 7-8 1 8 4zM32 17l7-5-2 7 8 1-8 4z" fill="#4fae5a"/>' + _face(32, 41, mood="sad") + '<path d="M50 14c0-4 6-4 6 0 0 3-4 3-4 7" stroke="#f59a23" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="52" cy="27" r="1.8" fill="#f59a23"/>', 90, 90) + '</div>'
+NOTFOUND_ART = '<div class="parade">' + _svg('<circle cx="32" cy="37" r="21" fill="#cf8a72"/><path d="M32 17l-7-5 2 7-8 1 8 4zM32 17l7-5-2 7 8 1-8 4z" fill="#8fa886"/>' + _face(32, 41, mood="sad") + '<path d="M50 14c0-4 6-4 6 0 0 3-4 3-4 7" stroke="#d9a066" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="52" cy="27" r="1.8" fill="#d9a066"/>', 90, 90) + '</div>'
 
-CAT_STYLE = {   # 料理類型:(圖示線條, 顏色)
-    'meat_dish': ('<path d="M5 14c0-5 4-9 9-9 3 0 5 2 5 5 0 5-4 9-9 9-3 0-5-2-5-5z"/><circle cx="12.5" cy="11.5" r="2.2"/>', "#e5484d"),
-    'vegetable_dish': ('<path d="M5 19C5 10 10 5 19 5c0 9-5 14-13 14"/><path d="M5 19l8-8"/>', "#3aa76d"),
-    'staple': ('<path d="M4 12h16a8 8 0 0 1-16 0z"/><path d="M14 9l6-6M17 10l5-5"/>', "#e0a100"),
-    'aquatic': ('<path d="M3 12c3-5 9-6 13-2l5-3v10l-5-3c-4 4-10 3-13-2z"/><circle cx="8.5" cy="11" r=".8" fill="currentColor"/>', "#2f9bd1"),
-    'breakfast': ('<path d="M5 11c0-3 3-5 7-5s7 2 7 5v1h-1v7H6v-7H5z"/>', "#f08a1c"),
-    'soup': ('<path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M8 7c0-1.5 1.5-1.5 1.5-3M12 7c0-1.5 1.5-1.5 1.5-3M16 7c0-1.5 1.5-1.5 1.5-3"/>', "#e86a33"),
-    'drink': ('<path d="M6 8h12l-1.5 12h-9z"/><path d="M13 8l2-5"/><path d="M7 13h10"/>', "#17a2b8"),
-    'dessert': ('<path d="M6 12h12l-2 8H8z"/><path d="M7 12c0-4 2-6 5-6s5 2 5 6"/>', "#d6558f"),
-    'semi-finished': ('<rect x="4" y="7" width="16" height="12" rx="2"/><path d="M4 11h16M10 7v4"/>', "#6b7bd6"),
-    'condiment': ('<path d="M10 3h4v4l2 3v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10l2-3z"/><path d="M8 14h8"/>', "#a8693a"),
-}
+CAT_SVG = {'meat_dish': ('<circle cx="14.5" cy="9.5" r="6.5" fill="#c98a6b"/><ellipse cx="12.3" cy="7.3" rx="2.4" ry="1.5" fill="#fff" opacity=".4"/><path d="M10 14l-5 5" stroke="#efd5a8" stroke-width="2.8" stroke-linecap="round"/><circle cx="4.3" cy="17.3" r="1.8" fill="#efd5a8"/><circle cx="6.8" cy="19.8" r="1.8" fill="#efd5a8"/>', '#c98a6b'), 'vegetable_dish': ('<path d="M10 12h4l.9 8.2H9.1z" fill="#cfd9b0"/><circle cx="7.6" cy="10" r="4" fill="#8fa886"/><circle cx="12" cy="7.2" r="4.6" fill="#a3b896"/><circle cx="16.4" cy="10" r="4" fill="#8fa886"/><circle cx="12" cy="11" r="3.4" fill="#a3b896"/>', '#8fa886'), 'staple': ('<path d="M4.5 11c0-4 3-6.5 7.5-6.5s7.5 2.500 7.500 6.500z" fill="#ffffff" stroke="#e6dcc6" stroke-width="1"/><path d="M3 11h18a9 9 0 0 1-18 0z" fill="#d4b078"/><path d="M9 15.500h6" stroke="#fff" stroke-width="1.400" stroke-linecap="round" opacity=".6"/>', '#d4b078'), 'aquatic': ('<path d="M2 12c3-5.500 9-6.500 13-2.500l6-3.500v12l-6-3.500c-4 4-10 3-13-2.500z" fill="#6f97a1"/><path d="M15 10l6-3.500v12l-6-3.500z" fill="#5f8792"/><circle cx="7" cy="11" r="1.300" fill="#1f2d3a"/>', '#8fb0b8'), 'breakfast': ('<path d="M3.500 13c0-4.500 3.500-8.500 8.500-8.500s8.500 3 8 8c-.5 4.500-4 7.500-8 7-4.500-.5-8.500-2.500-8.500-6.500z" fill="#ffffff" stroke="#e6d8b8" stroke-width="1"/><circle cx="12" cy="12.500" r="3.700" fill="#e3c27e"/><ellipse cx="10.800" cy="11.300" rx="1.100" ry=".7" fill="#fff" opacity=".6"/>', '#d9a066'), 'soup': ('<path d="M8 7c0-1.800 1.800-1.800 1.800-3.500M12 7c0-1.800 1.800-1.800 1.800-3.500M16 7c0-1.800 1.800-1.800 1.800-3.500" stroke="#9aa3ad" stroke-width="1.500" stroke-linecap="round" fill="none"/><path d="M3 10.500h18a9 9 0 0 1-18 0z" fill="#c9936b"/><path d="M5 10.500h14" stroke="#f0dcc0" stroke-width="2" stroke-linecap="round"/>', '#c9936b'), 'drink': ('<path d="M14 9l2.500-6.500" stroke="#cf8a72" stroke-width="1.800" stroke-linecap="round"/><path d="M5.500 8h13l-1.600 12.500H7.100z" fill="#c3d0dc"/><path d="M6.200 13h11.600l-.9 7.500H7.100z" fill="#6f97a1"/>', '#9fb3c4'), 'dessert': ('<path d="M5.500 12.500h13L17 20.500H7z" fill="#d9a066"/><path d="M5 12.500c0-3 2-4.500 3.500-4.500C9 5 15 5 15.500 8c2 0 3.500 1.800 3.500 4.500z" fill="#d9aab0"/><circle cx="12" cy="4.600" r="1.600" fill="#c0675a"/>', '#c9a0a8'), 'semi-finished': ('<rect x="3.500" y="7" width="17" height="13" rx="2.500" fill="#a7a3c2"/><path d="M3.500 11.500h17" stroke="#8b87aa" stroke-width="1.500"/><rect x="9.500" y="7" width="5" height="4.500" fill="#e3c27e"/>', '#a7a3c2'), 'condiment': ('<rect x="9" y="2.500" width="6" height="3" rx="1" fill="#6b5340"/><path d="M9.500 5.500h5v3l2.500 3v8.500a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 20v-8.500l2.500-3z" fill="#b3926a"/><rect x="8" y="13" width="8" height="4.500" rx="1" fill="#fff3d9"/>', '#b3926a')}   # 料理類型 -> (彩色小插圖, 底圈顏色)
+
+
 def cat_icon(cat):
-    if cat not in CAT_STYLE: return ''
-    p, c = CAT_STYLE[cat]
-    return (f'<span class="ci" style="background:{c}29"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{c}" '
-            f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{p}</svg></span>')
+    if cat not in CAT_SVG: return ''
+    p, c = CAT_SVG[cat]
+    return f'<span class="ci" ><svg width="24" height="24" viewBox="0 0 24 24">{p}</svg></span>'
 
 
 st.markdown(f"""<style>
 .block-container {{ padding-top: 4rem; max-width: 760px; }}
 footer {{ visibility: hidden; }}
-@media (prefers-color-scheme: light) {{ .stApp {{ background: linear-gradient(180deg, #fff4e2 0px, #ffffff 340px); }} }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+.stApp {{ background-image: linear-gradient(180deg, rgba(212,176,120,.30) 0px, rgba(212,176,120,.10) 380px, rgba(212,176,120,.06) 100%); }}
+[data-testid="stVerticalBlockBorderWrapper"] {{ background: rgba(255,250,240,.10); border-color: rgba(179,146,106,.38) !important; }}
+div[data-baseweb="input"]:focus-within {{ border-color:#b3926a !important; }}
 .hero {{ display:flex; align-items:center; gap:14px; margin-bottom:.2rem; }}
 .hero h1 a, .hero [data-testid="stHeaderActionElements"] {{ display:none !important; }}
 .hero h1 {{ margin:0; padding:0 !important; font-size:2.1rem; letter-spacing:.03em; font-weight:800; }}
-.hero h1 .hl {{ background: linear-gradient(transparent 60%, rgba(255,200,61,.65) 60%); padding:0 .15em; }}
+.hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(212,176,120,.55) 62%); padding:0 .15em; }}
 .hero-sub {{ opacity:.7; margin:.1rem 0 1.2rem 66px; font-size:.95rem; }}
 .parade {{ display:flex; justify-content:center; align-items:flex-end; gap:6px; flex-wrap:wrap; }}
-.bob, .bobwrap {{ animation: bob 2.6s ease-in-out infinite; }}
-@keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-7px); }} }}
+.bob, .bobwrap {{ animation: bob 2.8s ease-in-out infinite; }}
+@keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
 @media (prefers-reduced-motion: reduce) {{ .bob, .bobwrap {{ animation: none; }} }}
 .empty {{ text-align:center; padding:1.4rem 0 .8rem; }}
 .empty p {{ margin:.8rem 0 0; opacity:.75; font-size:1.02rem; }}
 .pill {{ display:inline-block; padding:.14rem .75rem; border-radius:999px; font-size:.86rem; font-weight:700; letter-spacing:.02em; }}
-.pill.ok {{ background:rgba(58,167,109,.2); color:#278a58; }}
-.pill.sub {{ background:rgba(245,154,35,.22); color:#b86e00; }}
-.pill.buy {{ background:rgba(239,91,76,.18); color:#d6402f; }}
+.pill.ok {{ background:rgba(143,168,134,.28); color:#5d7552; }}
+.pill.sub {{ background:rgba(212,176,120,.32); color:#85622b; }}
+.pill.buy {{ background:rgba(201,139,107,.26); color:#98593b; }}
 .ttl {{ display:flex; align-items:center; gap:10px; font-size:1.3rem; font-weight:800; margin:.1rem 0 .15rem; line-height:1.3; }}
-.ci {{ width:34px; height:34px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none; }}
+.ci {{ width:38px; height:38px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none; }}
 [data-testid="stVerticalBlockBorderWrapper"] {{ border-radius:16px; }}
-.stButton > button {{ border-radius:999px; border:1.5px solid rgba(239,91,76,.4); background:rgba(239,91,76,.08); font-weight:600; transition: transform .12s; }}
-.stButton > button:hover {{ transform: translateY(-2px); border-color:#ef5b4c; color:#ef5b4c; }}
+.stButton > button {{ border-radius:999px; border:1.5px solid rgba(179,146,106,.55); background:rgba(212,176,120,.16); font-weight:600; transition: transform .12s; }}
+.stButton > button:hover {{ transform: translateY(-2px); border-color:#b3926a; color:#85622b; }}
 .note {{ opacity:.7; font-size:.92rem; margin:.1rem 0 .5rem; }}
 </style>""", unsafe_allow_html=True)
 
