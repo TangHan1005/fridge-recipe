@@ -250,8 +250,9 @@ def card(r, flat=False):
                         f'<span class="lbl"> 相似度:{s_["level"]}</span><div class="why">{s_["note"]}</div></div>', unsafe_allow_html=True)
         for o in r['omits']:
             st.markdown(f'<div class="swap omit">缺 <b>{o["need"]}</b><span class="arr">→</span>可以省略<div class="why">{o["note"]}</div></div>', unsafe_allow_html=True)
-        if r['have']:
-            st.markdown(row_chips('用到你的食材', r['have'], 'have'), unsafe_allow_html=True)
+        used_all = list(r['have']) + [s_['alt'] for s_ in r['subs'] if s_['alt'] not in r['have']]
+        if used_all:
+            st.markdown(row_chips('用到你的食材', used_all, 'have'), unsafe_allow_html=True)
         if r['missing_minor']:
             st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
             g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
