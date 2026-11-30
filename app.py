@@ -87,6 +87,12 @@ div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 
 st.markdown("""<style>
 :root { --moss:#7d785a; --moss-soft:rgba(143,138,108,.20); --line:rgba(150,144,120,.34); }
+/* 同一排的卡片等高 */
+[data-testid="stHorizontalBlock"] { align-items:stretch; }
+[data-testid="stColumn"] { display:flex !important; flex-direction:column; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] { flex:1; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] { flex:1; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] { height:100%; }
 /* 分頁 */
 .stTabs [data-baseweb="tab-list"] { gap:.4rem; border-bottom:1px solid var(--line); }
 .stTabs [data-baseweb="tab"] { height:2.6rem; padding:0 1.1rem; border-radius:999px 999px 0 0; font-weight:700; }
@@ -125,7 +131,9 @@ div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-
 .chip.have { background:rgba(143,168,134,.26); color:#4f6747; }
 .chip.need { background:rgba(201,139,107,.22); color:#8a5236; }
 .chip.meta { background:transparent; border:1px solid var(--line); color:#6d6a55; }
-.lbl { font-size:.82rem; opacity:.6; margin-right:.2rem; }
+.lbl { font-size:.84rem; opacity:.62; margin-right:.2rem; flex:none; }
+.row { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.45rem 0; }
+.badges { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.3rem 0 .4rem; }
 .swap { background:rgba(212,176,120,.16); border-left:3px solid #d4b078; border-radius:10px; padding:.5rem .8rem; margin:.4rem 0; line-height:1.55; }
 .swap .arr { opacity:.55; margin:0 .25rem; }
 .swap .why { font-size:.87rem; opacity:.72; margin-top:.1rem; }
@@ -209,6 +217,11 @@ def render_steps(steps):
     return "\n\n".join(blocks)
 
 
+def row_chips(label, items, cls):
+    """一列:左邊標題、右邊一排標籤(標題與標籤在同一行,換行時才往下)"""
+    return f'<div class="row"><span class="lbl">{label}</span>' + ''.join(f'<span class="chip {cls}">{i}</span>' for i in items) + '</div>'
+
+
 def chips(items, cls):
     return '<div class="chips">' + ''.join(f'<span class="chip {cls}">{i}</span>' for i in items) + '</div>'
 
@@ -226,21 +239,19 @@ def card(r, flat=False):
         st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
         if renamed:
             st.caption(f"變通版(原食譜:{r['name']})")
-        st.markdown(chips([m for m in meta if m], 'meta'), unsafe_allow_html=True)
+        if r['missing']: badge = f'<span class="pill buy">需採買 {len(r["missing"])} 樣</span>'
+        elif r['subs'] or r['omits']: badge = '<span class="pill sub">可變通完成</span>'
+        else: badge = '<span class="pill ok">食材齊全</span>'
+        st.markdown('<div class="badges">' + badge + ''.join(f'<span class="chip meta">{m}</span>' for m in meta if m) + '</div>', unsafe_allow_html=True)
         if r['missing']:
-            st.markdown(f'<span class="pill buy">需採買 {len(r["missing"])} 樣</span>', unsafe_allow_html=True)
-            st.markdown(chips(r['missing'], 'need'), unsafe_allow_html=True)
-        elif r['subs'] or r['omits']:
-            st.markdown('<span class="pill sub">可變通完成</span>', unsafe_allow_html=True)
-        else:
-            st.markdown('<span class="pill ok">食材齊全</span>', unsafe_allow_html=True)
+            st.markdown(row_chips('缺少', r['missing'], 'need'), unsafe_allow_html=True)
         for s_ in r['subs']:
             st.markdown(f'<div class="swap">缺 <b>{s_["need"]}</b><span class="arr">→</span>改用你有的 <b>{s_["alt"]}</b>'
                         f'<span class="lbl"> 相似度:{s_["level"]}</span><div class="why">{s_["note"]}</div></div>', unsafe_allow_html=True)
         for o in r['omits']:
             st.markdown(f'<div class="swap omit">缺 <b>{o["need"]}</b><span class="arr">→</span>可以省略<div class="why">{o["note"]}</div></div>', unsafe_allow_html=True)
         if r['have']:
-            st.markdown('<span class="lbl">用到你的食材</span>' + chips(r['have'], 'have'), unsafe_allow_html=True)
+            st.markdown(row_chips('用到你的食材', r['have'], 'have'), unsafe_allow_html=True)
         if r['missing_minor']:
             st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
             g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
@@ -274,8 +285,8 @@ def render_menu(p, title, kk):
     buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
     with st.container(border=True):
         st.markdown(f'<div class="ttl"><span>{title}</span></div>', unsafe_allow_html=True)
-        st.markdown(f'<span class="lbl">用到你的 {len(p["used"])} 樣</span>' + chips(p['used'], 'have'), unsafe_allow_html=True)
-        st.markdown(f'<span class="lbl">需另外採買</span>' + (chips(p['buy'], 'need') if p['buy'] else '<span class="chip have">不用買東西</span>'), unsafe_allow_html=True)
+        st.markdown(row_chips(f'用到你的 {len(p["used"])} 樣', p['used'], 'have'), unsafe_allow_html=True)
+        st.markdown(row_chips('需另外採買', p['buy'], 'need') if p['buy'] else row_chips('需另外採買', ['不用買東西'], 'have'), unsafe_allow_html=True)
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
             tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
@@ -332,7 +343,7 @@ with tab_find:
 
     have = normalize(text)
     if have:
-        st.markdown('<span class="lbl">已辨識食材</span>' + chips(have, 'have'), unsafe_allow_html=True)
+        st.markdown(row_chips('已辨識食材', have, 'have'), unsafe_allow_html=True)
         st.query_params['have'] = ' '.join(have)          # 網址跟著更新,複製網址列就能分享這組食材
     elif 'have' in st.query_params and not text:
         del st.query_params['have']
