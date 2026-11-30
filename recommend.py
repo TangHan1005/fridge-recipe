@@ -51,6 +51,8 @@ def refresh():
         for a, b, lv in raw.get('_learned', []):     # 由食譜資料推算、經人工確認的替代(優先順序最低)
             if b not in {x[0] for x in SUBS.get(a, [])}:
                 SUBS.setdefault(a, []).append((b, lv, '由食譜資料推算(經人工確認),口味可能略有不同'))
+        for a, b in raw.get('_block', []):    # 人工審核後禁止的替代(例如燉煮的白菜不換空心菜)
+            SUBS[a] = [x for x in SUBS.get(a, []) if x[0] != b]
         for k, lst in SUBS.items():            # 肉類互換:寫出具體的時間與調味方向
             SUBS[k] = [(a, lv, _meat_note(k, a) or nt) for a, lv, nt in lst]
     except Exception: SUBS = {}
@@ -62,7 +64,7 @@ def refresh():
 
 
 refresh()
-DEFAULT_PANTRY = ['鹽', '糖', '醬油', '食用油', '水', '料酒', '醋', '胡椒', '太白粉', '蔥', '薑', '蒜']
+DEFAULT_PANTRY = ['鹽', '糖', '醬油', '食用油', '水', '米酒', '醋', '胡椒', '太白粉', '蔥', '薑', '蒜']
 
 
 def normalize(text):
@@ -71,10 +73,10 @@ def normalize(text):
     text = t2s.convert(orig).lower()
     found = [o for o in OTHER if o in orig]
     found = [f for f in found if not any(f != g and f in g for g in found)]     # 例如同時比對到「百香果」和「香果」,只留較長的
-    # 單獨打「奶油」:台灣多半指固態的奶油(黃油),也可能是鮮奶油一類,兩種都算
+    # 單獨打「奶油」:固態奶油與鮮奶油都算
     bare = r'(?<![鲜淡重])奶油(?!乳酪|奶酪|芝士)'
     if re.search(bare, text):
-        found += ['奶油', '黃油']
+        found += ['奶油', '鮮奶油']
         text = re.sub(bare, '、', text)
     for sa in SAUCE_S:                      # 醬料、酒、醋這類調味品(蠔油、番茄醬、米酒…)不要當成食材(蠔、番茄、米)
         text = text.replace(sa, '、')
@@ -106,6 +108,34 @@ def _title_terms(c):
         names = {c} | {k for k, v in SAME.items() if v == c}
         _TERMS[c] = set(names).union(*[set(_A['CANON'].get(n, [])) for n in names])
     return _TERMS[c]
+
+
+# 菜名裡常見的寫法(繁體),用來把「被換掉的食材」整個詞換成替代品,避免只換一個字(例如 鯉魚 變成 鯉蝦)
+TITLE_LEX = {
+    '魚': ['鱸魚', '鯉魚', '鮭魚', '鰹魚', '鯽魚', '鱈魚', '鯖魚', '鮪魚', '鯛魚', '草魚', '黑魚', '魚片'],
+    '雞肉': ['雞腿', '雞翅', '雞胸', '雞丁', '雞塊', '雞排', '炸雞', '雞湯', '辣子雞', '滑雞'],
+    '豬肉': ['五花肉', '瘦肉', '肉絲', '肉片', '肉末', '絞肉'],
+    '排骨': ['小排', '肋排'],
+    '牛肉': ['牛腩', '牛排', '牛腱', '牛柳'],
+    '羊肉': ['羊腩', '羊排'],
+    '菇類': ['菌菇', '蘑菇', '野菇', '香菇'],
+    '蝦': ['蝦仁', '大蝦'],
+}
+
+KEEP_SUFFIX = {'炸雞', '雞湯', '辣子雞', '滑雞', '雞丁', '雞塊', '雞排'}     # 只換掉「雞」,保留炸/湯/丁等
+
+
+def _rename(name, subs):
+    """依替代結果改菜名:只有菜名裡真的寫著被換掉的食材,才把整個詞換成替代品;
+    菜名沒寫就維持原名(換了什麼,卡片上會寫),不再加「X版」。"""
+    for s_ in subs:
+        need, alt = s_['need'], s_['alt']
+        if alt in name: continue
+        terms = sorted({need, *TITLE_LEX.get(need, [])}, key=len, reverse=True)
+        pat = '(?:' + '|'.join(re.escape(t) for t in terms) + ')(?![香醬])'        # 魚香肉絲、鮪魚醬不是魚
+        new, n = re.subn(pat, lambda m_: (m_.group(0).replace('雞', alt) if m_.group(0) in KEEP_SUFFIX else alt + (m_.group(0)[-1] if m_.group(0) in ('肉絲', '肉片', '肉末') else '')), name, count=1)
+        if n: name = new
+    return name
 
 
 def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=False,
@@ -148,10 +178,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
                 if m in used_need or a in used_alt: continue
                 used_need.add(m); used_alt.add(a)
                 subs.append(dict(need=m, alt=alt, level=lv, note=note)); w += wt
-            name_alt = str(r['name_tw'])
-            for s_ in subs:                                                  # 菜名直接寫著被換掉的食材就改名;否則在前面加「X版」
-                if s_['need'] in name_alt: name_alt = name_alt.replace(s_['need'], s_['alt'], 1)
-                elif s_['alt'] not in name_alt and any(t in title0 for t in _title_terms(s_['need'])): name_alt = s_['alt'] + '版' + name_alt
+            name_alt = _rename(str(r['name_tw']), subs)
         omits = []                                                        # 沒有替代品、但可以省略的配角食材
         if use_sub:
             t0 = str(r['name_tw']) + ' ' + str(r.get('name', ''))
