@@ -66,7 +66,7 @@ div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 .hero h1 a, .hero [data-testid="stHeaderActionElements"] {{ display:none !important; }}
 .hero h1 {{ margin:0; padding:0 !important; font-size:clamp(1.55rem, 7vw, 2.1rem); letter-spacing:.03em; font-weight:800; }}
 .hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(205,192,140,.6) 62%); padding:0 .15em; }}
-.hero-sub {{ opacity:.7; margin:.1rem 0 1.2rem 66px; font-size:.95rem; }}
+.hero-sub {{ opacity:.7; margin:.1rem 0 .6rem 66px; font-size:.95rem; }}
 .parade {{ display:flex; justify-content:center; align-items:flex-end; gap:6px; flex-wrap:wrap; }}
 .bob, .bobwrap {{ animation: bob 2.8s ease-in-out infinite; }}
 @keyframes bob {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-6px); }} }}
@@ -123,10 +123,11 @@ div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-
 .step i { font-style:normal; display:inline-flex; width:1.6rem; height:1.6rem; border-radius:50%; background:var(--moss); color:#fff; align-items:center; justify-content:center; font-size:.85rem; font-weight:700; margin-bottom:.45rem; }
 @media (max-width:700px) { .steps { grid-template-columns:1fr; } }
 /* 結果摘要 */
-.stats { display:flex; flex-wrap:wrap; gap:.6rem; margin:.5rem 0 1rem; }
-.stat { background:rgba(255,252,245,.7); border:1px solid var(--line); border-radius:14px; padding:.55rem 1rem; min-width:7.5rem; }
-.stat b { display:block; font-size:1.5rem; line-height:1.2; }
-.stat span { font-size:.84rem; opacity:.7; }
+.stats { display:flex; flex-wrap:wrap; gap:.2rem 1.5rem; margin:.5rem 0 .9rem; align-items:baseline; }
+.stat { display:flex; align-items:baseline; gap:.35rem; }
+.stat b { font-size:1.3rem; line-height:1.2; }
+.stat span { font-size:.9rem; opacity:.7; }
+.mt { font-size:.88rem; opacity:.68; margin-left:.7rem; }
 .stat.good b { color:#5d7552; } .stat.warn b { color:#98593b; }
 /* 食譜卡片內部 */
 .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:.3rem 0 .5rem; }
@@ -141,6 +142,17 @@ div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-
 .swap .arr { opacity:.55; margin:0 .25rem; }
 .swap .why { font-size:.87rem; opacity:.72; margin-top:.1rem; }
 .swap.omit { background:rgba(143,138,108,.12); border-left-color:#8f8a6c; }
+/* 一步一頁的引導 */
+.qtitle { font-size:1.55rem; font-weight:800; margin:1.1rem 0 .2rem; letter-spacing:.02em; }
+.qsub { opacity:.62; font-size:.95rem; margin:0 0 .8rem; }
+.dots { display:flex; gap:.45rem; margin:.6rem 0 .2rem; }
+.dots i { width:2.2rem; height:.28rem; border-radius:999px; background:rgba(150,144,120,.28); }
+.dots i.on { background:var(--moss); }
+[data-testid="stPills"] button { border-radius:999px; font-size:1.02rem; padding:.45rem 1.1rem; }
+[data-testid="stNumberInput"] input { font-size:1.6rem; text-align:center; font-weight:800; }
+.stButton > button[kind="primary"] { background:var(--moss); border-color:var(--moss); color:#fff; min-height:3rem; font-size:1.05rem; }
+.stButton > button[kind="tertiary"] { background:none; border:none; border-radius:8px; color:#6d6a55; font-weight:600; text-decoration:underline; text-underline-offset:3px; padding:.2rem .3rem; min-height:0; }
+.stButton > button[kind="tertiary"]:hover { transform:none; color:#4f4b33; }
 /* 關於頁 */
 .bars { margin:.4rem 0 1.2rem; }
 .bar { display:grid; grid-template-columns:minmax(8rem,14rem) 1fr 4.2rem; align-items:center; gap:.7rem; margin:.4rem 0; font-size:.92rem; }
@@ -234,23 +246,23 @@ def card(r, flat=False):
     box = lambda: contextlib.nullcontext() if flat else st.container(border=True)
     row = df.loc[r['idx']]
     d = int(r['difficulty']) if pd.notna(r['difficulty']) else 0
-    meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d + '☆' * (5 - d) if d else '',
+    meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d if d else '',
             f"整道約 {int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '',
-            '快速簡單' if (d and d <= 2) else '',
             ('需要' + '、'.join(row['need_app'])) if row['need_app'] else '']
     renamed = bool(r['subs']) and r['name_alt'] != r['name']
     with box():
         _title = r['name_alt'] if renamed else r['name']
-        st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
+        if not flat: st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
         if renamed:
             st.caption(f"變通版(原食譜:{r['name']})")
         n_buy = len(r['missing']) + len(r.get('qty_short') or [])
         if n_buy: badge = f'<span class="pill buy">需採買 {n_buy} 樣</span>'
         elif r['subs'] or r['omits']: badge = '<span class="pill sub">可變通完成</span>'
         else: badge = '<span class="pill ok">食材齊全</span>'
-        st.markdown('<div class="badges">' + badge + ''.join(f'<span class="chip meta">{m}</span>' for m in meta if m) + '</div>', unsafe_allow_html=True)
-        _why = explain(r, len(have), qty_given=bool(qty), need_app=row['need_app'], fried=bool(row['fried']))
-        st.caption("為什麼推這道:" + "；".join(_why))
+        st.markdown('<div class="badges">' + badge + '<span class="mt">' + ' · '.join(m for m in meta if m) + '</span></div>', unsafe_allow_html=True)
+        used_all = list(r['have']) + [s_['alt'] for s_ in r['subs'] if s_['alt'] not in r['have']]
+        if used_all and not flat:
+            st.caption(f"為什麼推這道:用到你的 {len(used_all)}/{len(have)} 樣食材({'、'.join(used_all)})")
         if r['missing']:
             st.markdown(row_chips('缺少', r['missing'], 'need'), unsafe_allow_html=True)
         if r.get('qty_short'):
@@ -260,22 +272,18 @@ def card(r, flat=False):
                         f'<span class="lbl"> 相似度:{s_["level"]}</span><div class="why">{s_["note"]}</div></div>', unsafe_allow_html=True)
         for o in r['omits']:
             st.markdown(f'<div class="swap omit">缺 <b>{o["need"]}</b><span class="arr">→</span>可以省略<div class="why">{o["note"]}</div></div>', unsafe_allow_html=True)
-        used_all = list(r['have']) + [s_['alt'] for s_ in r['subs'] if s_['alt'] not in r['have']]
-        if used_all:
-            st.markdown(row_chips('用到你的食材', used_all, 'have'), unsafe_allow_html=True)
-        if r['missing_minor']:
-            st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
-            g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
-            if g: st.caption("　".join(g))
-        if r['pantry_subs']:
-            with (contextlib.nullcontext() if flat else st.expander(f"沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)")):
-                if flat: st.markdown(f"**沒有的調味料怎麼辦({len(r['pantry_subs'])} 項)**")
-                for x in r['pantry_subs']:
-                    st.markdown(f"**{x['need']}**　{'可替代' if x['kind'] == '替代' else '可省略'}  \n:gray[{x['text']}]")
         if r['missing_pantry']:
             st.caption("需要補的調味料:" + "、".join(r['missing_pantry']))
-        with (contextlib.nullcontext() if flat else st.expander("查看用量與步驟")):
+        with (contextlib.nullcontext() if flat else st.expander("用量與步驟")):
             if flat: st.divider()
+            if r['pantry_subs']:
+                st.markdown("**沒有的調味料怎麼辦**")
+                for x in r['pantry_subs']:
+                    st.markdown(f"{x['need']}:{'可替代' if x['kind'] == '替代' else '可省略'}  \n:gray[{x['text']}]")
+            if r['missing_minor']:
+                st.caption("副食材(可省略):" + "、".join(r['missing_minor']))
+                g = [f"{m}:{GLOSS[m]}" for m in r['missing_minor'] if m in GLOSS]
+                if g: st.caption("　".join(g))
             _p = int(st.session_state.get('people', 2)); _k = _p / 2
             st.markdown("**用量**" + (f"(換算成 {_p} 人份)" if _p != 2 else ""))
             st.markdown("\n".join(f"- {scale_amount_line(a_, _k)}" for a_ in row['amounts_tw']))
@@ -296,34 +304,31 @@ def bar(label, val, vmax, txt, kind=''):
 
 def render_menu(p, title, kk):
     """一份菜單:大方塊裡是幾道菜,點哪道,做法就展開在那道菜下面"""
-    buy = "、".join(p['buy']) if p['buy'] else "不用買東西"
     with st.container(border=True):
         st.markdown(f'<div class="ttl"><span>{title}</span></div>', unsafe_allow_html=True)
-        st.markdown(row_chips(f'用到你的 {len(p["used"])} 樣', p['used'], 'have'), unsafe_allow_html=True)
-        st.markdown(row_chips('需另外採買', p['buy'], 'need') if p['buy'] else row_chips('需另外採買', ['不用買東西'], 'have'), unsafe_allow_html=True)
+        st.caption(f"用到你的 {len(p['used'])} 樣食材:" + "、".join(p['used']))
+        if p['buy']: st.markdown(row_chips('需另外採買', p['buy'], 'need'), unsafe_allow_html=True)
+        else: st.caption("不用另外買東西")
         _need = [s_[0] for s_ in MEAL_FORMATS.get(fmt_sel, [])]
         for s_ in [d_['slot'] for d_ in p['dishes']]:
             if s_ in _need: _need.remove(s_)
-        _ss = simple_soup(have, p['used'], excl) if '湯' in _need else None
+        _ss = simple_soup(have, p['used'], excl) if '湯' in _need else None      # 資料庫配不出湯時,補一碗簡易湯
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
             n_b = len(d['missing']) + len(d.get('qty_short') or [])
-            tier = '需採買 ' + str(n_b) + ' 樣' if n_b else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
-            cls = 'buy' if n_b else ('sub' if (d['subs'] or d['omits']) else 'ok')
+            tag = f"　:gray[需買 {n_b} 樣]" if n_b else ("　:gray[可變通]" if (d['subs'] or d['omits']) else '')
             chosen = st.session_state.get(skey) == i
-            st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{kk}_{i}_{skey}",
+            st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**{tag}", key=f"tile{'sel' if chosen else ''}_{kk}_{i}_{skey}",
                       use_container_width=True, on_click=_pick, args=(skey, i))
-            st.markdown(f'<span class="pill {cls}">{tier}</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看做法</span>' if not chosen else ''), unsafe_allow_html=True)
             if chosen:
                 with st.container(border=True):
                     card(pd.Series(d), flat=True)
         if _ss:
-            st.button(f"湯　**{_ss['name']}**", key=f"tilesoup_{kk}_{skey}", use_container_width=True, on_click=_pick, args=(skey, 'soup'))
             _open = st.session_state.get(skey) == 'soup'
-            st.markdown('<span class="pill sub">簡易湯</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看煮法</span>' if not _open else ''), unsafe_allow_html=True)
+            st.button(f"湯　**{_ss['name']}**　:gray[簡易湯]", key=f"tile{'sel' if _open else ''}soup_{kk}_{skey}", use_container_width=True, on_click=_pick, args=(skey, 'soup'))
             if _open:
                 with st.container(border=True):
-                    st.markdown(row_chips('用到你的食材', _ss['uses'], 'have'), unsafe_allow_html=True)
+                    st.caption("用到你的食材:" + "、".join(_ss['uses']))
                     st.markdown("\n".join(f"{i}. {s_}" for i, s_ in enumerate(_ss['steps'], 1)))
                     st.caption("這不是資料庫裡的食譜,是依一般煮湯的通則組出來的基本做法,時間與水量是大約值;需要鹽,家裡的調味料請自行確認。")
 
@@ -340,76 +345,185 @@ R.refresh()
 SIG = data_sig()
 df = load(SIG)
 df = df.assign(need_app=df.apply(needs_appliances, axis=1), fried=df.apply(is_fried, axis=1))      # 每道食譜需要的特殊電器
-if 'seen_photos' not in st.session_state:
-    st.session_state.seen_photos = set()
-if 'ing' not in st.session_state and st.query_params.get('have'):      # 從分享連結進來:帶入食材
+if 'ing' not in st.session_state and st.query_params.get('have'):      # 從分享連結進來:帶入食材,直接看結果
     st.session_state['ing'] = st.query_params.get('have')
+    st.session_state['step'] = 4
+st.session_state.setdefault('step', 0)
+st.session_state.setdefault('people', 2)
+st.session_state.setdefault('diet', [])
+st.session_state.setdefault('appl', list(APPLIANCES))
+st.session_state.setdefault('ask', '')
+st.session_state.setdefault('own_key', '')
+st.session_state.setdefault('photo_txt', {})
+for _k in ('ing', 'people', 'diet', 'appl', 'ask', 'own_key'):      # 換步驟時,沒畫出來的欄位不要被清掉
+    if _k in st.session_state: st.session_state[_k] = st.session_state[_k]
 
-st.markdown(f'<div class="hero">{FRIDGE_ICON}<h1><span class="hl">智慧冰箱食譜</span></h1></div><div class="hero-sub">輸入冰箱裡有的食材,找今天能煮的菜;缺料時告訴你怎麼換、怎麼省</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="hero">{FRIDGE_ICON}<h1><span class="hl">智慧冰箱食譜</span></h1></div><div class="hero-sub">輸入冰箱裡有的食材,找今天能煮的菜</div>', unsafe_allow_html=True)
 tab_find, tab_about = st.tabs(["找食譜", "它怎麼運作"])
 
+# ---------- 它怎麼運作 ----------
+with tab_about:
+    st.markdown("#### 這個系統在做什麼")
+    st.markdown('<div class="aboutgrid">'
+                '<div class="card2"><h4>1. 認得食材</h4>輸入或照片(Gemini 辨識)轉成標準食材名稱,台灣用語、別名、醬料都會處理。</div>'
+                '<div class="card2"><h4>2. 排序與缺料變通</h4>依用到幾樣食材、缺幾樣來排序;缺料時用替代表與資料推算(人工審過)找出可換的食材,或判斷可省略,並說明味道與烹煮差異。</div>'
+                '<div class="card2"><h4>3. 配成一餐</h4>依人數與幾菜幾湯(一菜一湯到五菜一湯)一起挑,讓整桌菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。先問幾個人吃、飲食限制、家裡有哪些廚房電器,份量依人數換算;輸入食材數量時,會檢查食譜需要的量夠不夠;也能用一句話說出今天想怎麼吃(例如「快一點、清爽」),轉成條件再推薦。</div>'
+                '<div class="card2"><h4>4. 飲食限制</h4>可排除豬、牛、羊、雞鴨、海鮮,或蛋奶素;連用量文字裡的火腿腸、蠔油、高湯都會檢查。</div>'
+                '</div>', unsafe_allow_html=True)
+    st.markdown("#### 實驗結果")
+    st.caption("24 組情境(20 組隨機、4 組自訂),看推薦前 10 道,指標與規則由我們自己設計,樣本不大,只代表初步結果。")
+    st.markdown("**缺料變通有沒有用:前 10 道裡不用買東西的道數**")
+    st.markdown('<div class="bars">' + bar("關鍵字比對(基準)", 2.62, 5, "2.62") + bar("現行排序", 3.79, 5, "3.79")
+                + bar("加上缺料變通", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
+    st.markdown("**逐項拆解:替代與省略要合用才有效**")
+    st.markdown('<div class="bars">' + bar("完全不變通", 3.79, 5, "3.79") + bar("只加「可省略」", 3.58, 5, "3.58", "lo")
+                + bar("只加「手寫替代」", 3.25, 5, "3.25", "lo") + bar("替代 + 省略", 4.17, 5, "4.17", "hi")
+                + bar("再加資料推算替代", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
+    st.markdown("**照片辨識:自己訓練的 YOLO vs 網站使用的 Gemini(44 張真實冰箱照片、26 個食材答案)**")
+    st.markdown('<div class="bars">' + bar("YOLO 抓到的比例", 0.15, 1, "15%", "lo") + bar("Gemini 抓到的比例", 0.50, 1, "50%", "hi")
+                + bar("YOLO 抓到的正確率", 0.06, 1, "6%", "lo") + bar("Gemini 抓到的正確率", 0.21, 1, "21%") + '</div>', unsafe_allow_html=True)
+    st.markdown("#### 已知限制")
+    st.markdown("- 替代表由 AI 起草、部分經人工審查;烹煮時間為一般參考,不是每道菜的實測。\n"
+                "- 照片辨識會把醬料、罐頭一併列出,正確率偏低;辨識後請自己確認食材。\n"
+                "- 配一餐在食材少於 3 樣時效果有限。\n"
+                "- 食譜資料沒有標示幾人份,人數換算是估計(假設一道約 2 人份)。\n"
+                "- 「一句話」條件由 Gemini 或關鍵字規則解析,只認得常見說法(快、清爽、不要○○、想用○○),聽不懂的會列出來;「不油炸」是用菜名與步驟的關鍵字判斷。\n"
+                "- 廚房電器是依食譜文字裡的關鍵字判斷(烤箱、氣炸鍋、微波爐、壓力鍋、蒸籠、果汁機);「烤箱或氣炸鍋都可以」這類二選一的食譜,沒有的那一種也會被排除。\n"
+                "- 食譜資料多來自大陸食譜,已修正部分用語,仍可能有不順之處。")
+
+st.divider()
+st.caption(f"食譜資料來源:HowToCook(Unlicense,公有領域)。食材辨識使用 Google Gemini。本網站為專題作品。　資料版本 {SIG}・共 {len(df)} 道")
+
+
+
+def go(n): st.session_state['step'] = n
+
+
+def _have_now():
+    t = (st.session_state.get('ing', '') + ' ' + ' '.join(st.session_state.get('photo_txt', {}).values())).strip()
+    return normalize(parse_have_qty(t)[0])
+
+
+def _next0():
+    if _have_now(): go(1)
+    else: st.session_state['warn0'] = True
+
+
+def _clear_photos(): st.session_state['photo_txt'] = {}
+
+
+def qhead(title, sub=''):
+    st.markdown(f'<div class="qtitle">{title}</div>' + (f'<div class="qsub">{sub}</div>' if sub else ''), unsafe_allow_html=True)
+
+
+def nav(step, nxt_label='下一步', nxt_cb=None, skip=True):
+    if nxt_cb: st.button(nxt_label, key=f'next{step}', type='primary', on_click=nxt_cb, use_container_width=True)
+    else: st.button(nxt_label, key=f'next{step}', type='primary', on_click=go, args=(step + 1,), use_container_width=True)
+    with st.container(horizontal=True):
+        if step > 0: st.button('← 上一步', key=f'prev{step}', type='tertiary', on_click=go, args=(step - 1,))
+        if skip: st.button('略過,直接看結果', key=f'skip{step}', type='tertiary', on_click=go, args=(4,))
+
+
 with tab_find:
-    # ---------- 輸入食材 ----------
-    text = st.text_input("輸入食材", key='ing', placeholder="例如:雞蛋 番茄 洋蔥(用空格或頓號分隔)。數量選填,例如:青椒 1個 豬肉 300g",
-                         help="有寫數量的食材,系統會檢查食譜需要的量夠不夠(例如青椒釀要 8 個青椒,你只有 1 個就會提醒)。沒寫數量的視為夠用。")
+    step = st.session_state['step']
+    photo_txt = st.session_state['photo_txt']
+    own_key = st.session_state.get('own_key', '')
+    if step < 4:
+        st.markdown('<div class="dots">' + ''.join(f'<i class="{"on" if i <= step else ""}"></i>' for i in range(4)) + '</div>', unsafe_allow_html=True)
 
-    with st.expander("用照片辨識食材"):
-        own_key = st.text_input("使用自己的 Gemini 金鑰(選填,填了就不受次數限制)", type="password")
-        photo = st.file_uploader("上傳冰箱或食材照片", type=["jpg", "jpeg", "png", "jfif"])
-        if photo:
-            b = photo.getvalue()
-            h = hashlib.md5(b).hexdigest()
-            is_new = h not in st.session_state.seen_photos
-            if is_new and not own_key and len(st.session_state.seen_photos) >= MAX_FREE_PHOTOS:
-                st.warning(f"本次使用的免費照片辨識次數已用完(上限 {MAX_FREE_PHOTOS} 張)。"
-                           "可以改用文字輸入,或填入自己的 Gemini 金鑰。")
-            else:
-                mt = "image/png" if (photo.name or "").lower().endswith(".png") else "image/jpeg"
-                try:
-                    text += " " + identify(b, mt, _key=own_key or None)
-                    st.session_state.seen_photos.add(h)
-                except Exception as e:
-                    st.error(f"圖片辨識失敗:{e}")
+    # ---------- 步驟 1:冰箱裡有什麼 ----------
+    if step == 0:
+        qhead('冰箱裡有什麼?', '用空格分開,數量可以不寫(例如:青椒 1個 豬肉 300g)')
+        st.text_input("食材", key='ing', label_visibility='collapsed', placeholder="例如:雞蛋 番茄 洋蔥")
+        with st.expander("用照片辨識食材"):
+            st.text_input("使用自己的 Gemini 金鑰(選填,填了就不受次數限制)", type="password", key='own_key')
+            own_key = st.session_state.get('own_key', '')
+            photo = st.file_uploader("上傳冰箱或食材照片", type=["jpg", "jpeg", "png", "jfif"])
+            if photo:
+                b = photo.getvalue()
+                h = hashlib.md5(b).hexdigest()
+                if h not in photo_txt:
+                    if not own_key and len(photo_txt) >= MAX_FREE_PHOTOS:
+                        st.warning(f"本次使用的免費照片辨識次數已用完(上限 {MAX_FREE_PHOTOS} 張)。可以改用文字輸入,或填入自己的 Gemini 金鑰。")
+                    else:
+                        mt = "image/png" if (photo.name or "").lower().endswith(".png") else "image/jpeg"
+                        try: photo_txt[h] = identify(b, mt, _key=own_key or None)
+                        except Exception as e: st.error(f"圖片辨識失敗:{e}")
+            if photo_txt:
+                st.button("清除照片辨識的結果", key='clr_photo', type='tertiary', on_click=_clear_photos)
+        _hv = _have_now()
+        if _hv:
+            _tq = parse_have_qty((st.session_state.get('ing', '') + ' ' + ' '.join(photo_txt.values())).strip())[1]
+            st.markdown(row_chips('已辨識', [f"{h_} × {fmt_qty(_tq[R.SAME.get(h_, h_)])}" if _tq.get(R.SAME.get(h_, h_)) else h_ for h_ in _hv], 'have'), unsafe_allow_html=True)
+        else:
+            if st.session_state.pop('warn0', False): st.warning("先輸入至少一樣食材,或點下面的範例。")
+            for col, (label, val) in zip(st.columns(len(EXAMPLES)), EXAMPLES):
+                col.button(label, key=f'ex_{label}', on_click=_fill, args=(val,), use_container_width=True)
+        nav(0, '下一步', nxt_cb=_next0, skip=False)
+        st.stop()
 
-    clean_text, qty = parse_have_qty(text)
+    # ---------- 步驟 2:幾個人吃 ----------
+    if step == 1:
+        qhead('幾個人吃?', '份量會依人數換算,配一餐也會依人數建議幾菜幾湯')
+        st.number_input("人數", 1, 12, key='people', label_visibility='collapsed')
+        qhead('今天想怎麼吃?(選填)', '例如:今天很累,想吃快一點、清爽、不要香菜')
+        st.text_input("今天想怎麼吃", key='ask', label_visibility='collapsed', placeholder="用一句話說就好,不想說就留白")
+        nav(1)
+        st.stop()
+
+    # ---------- 步驟 3:飲食限制 ----------
+    if step == 2:
+        qhead('有不能吃的嗎?', '沒有就直接按下一步')
+        st.pills("飲食限制", list(DIET), selection_mode='multi', key='diet', label_visibility='collapsed')
+        nav(2)
+        st.stop()
+
+    # ---------- 步驟 4:廚房電器 ----------
+    if step == 3:
+        qhead('家裡有哪些廚房電器?', '沒有的請取消選取;瓦斯爐、平底鍋、炒鍋視為每個家都有')
+        st.pills("廚房電器", list(APPLIANCES), selection_mode='multi', key='appl', label_visibility='collapsed')
+        nav(3, '看食譜', skip=False)
+        st.stop()
+
+    # ---------- 結果頁:先算出食材與條件 ----------
+    _t = (st.session_state.get('ing', '') + ' ' + ' '.join(photo_txt.values())).strip()
+    clean_text, qty = parse_have_qty(_t)
     have = normalize(clean_text)
-    def _q(h):
-        d = qty.get(R.SAME.get(h, h))
-        return f"{h} × {fmt_qty(d)}" if d else h
-    if have:
-        st.markdown(row_chips('已辨識食材', [_q(h) for h in have], 'have'), unsafe_allow_html=True)
-        st.query_params['have'] = ' '.join(h + (' ' + fmt_qty(qty[R.SAME.get(h, h)]).replace(' 個', '個').replace(' g', 'g').replace('、', ' ') if qty.get(R.SAME.get(h, h)) else '') for h in have)          # 網址跟著更新,複製網址列就能分享這組食材
-    elif 'have' in st.query_params and not text:
-        del st.query_params['have']
+    if not have:
+        go(0); st.rerun()
+    st.query_params['have'] = ' '.join(h + (' ' + fmt_qty(qty[R.SAME.get(h, h)]).replace(' 個', '個').replace(' g', 'g').replace('、', ' ') if qty.get(R.SAME.get(h, h)) else '') for h in have)      # 網址跟著更新,複製網址列就能分享這組食材
 
-    # ---------- 你的條件:幾個人吃、飲食限制、有哪些廚房電器 ----------
-    people, diet, app_have = 2, [], list(APPLIANCES)
-    ask = dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None); ask_text = ''
-    if have:
-        with st.container(border=True):
-            st.markdown('<div class="ttl"><span>你的條件</span></div>', unsafe_allow_html=True)
-            ask_text = st.text_input("今天想怎麼吃(一句話,選填)", key='ask', placeholder="例如:今天很累,想吃快一點、清爽、不要香菜",
-                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),三種看法都會套用。解析結果列在下面,看錯了可以改寫。")
-            if ask_text.strip():
-                _sig = (ask_text.strip(), tuple(have))
-                if st.session_state.get('ask_sig') != _sig:
-                    _n = st.session_state.get('ask_n', 0)
-                    _free_ok = bool(own_key) or _n < MAX_FREE_ASK
-                    st.session_state['ask_res'] = parse_request(ask_text, have, api_key=own_key or None, use_ai=_free_ok)
-                    st.session_state['ask_sig'] = _sig
-                    if st.session_state['ask_res']['source'].startswith('AI') and not own_key: st.session_state['ask_n'] = _n + 1
-                ask = st.session_state['ask_res']
-                _bits = (['快速簡單(難度 1~2)'] if ask['quick'] else []) + (['不油炸'] if ask['light'] else []) \
-                    + [f'一定用 {x}' for x in ask['must_use']] + [f'不要 {x}' for x in ask['exclude']]
-                st.markdown(row_chips('我的理解', _bits or ['沒有抓到可用的條件'], 'have' if _bits else 'need') , unsafe_allow_html=True)
-                if ask['ignored']: st.caption("看不懂或沒用到:" + "、".join(ask['ignored']) + "(系統目前處理不了這些說法,沒有套用)")
-                st.caption(f"解析方式:{ask['source']}" + (f"(AI 暫時不能用,已改用規則:{ask['error']})" if ask.get('error') else '')
-                           )
-            c1, c2, c3 = st.columns([1, 2, 2])
-            people = int(c1.number_input("幾個人吃", 1, 12, 2, key='people', help="份量會依人數換算;配一餐會依人數建議幾菜幾湯"))
-            diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
-            app_have = c3.multiselect("家裡有哪些廚房電器", list(APPLIANCES), default=list(APPLIANCES), key='appl',
-                                      help="沒有的請取消勾選,需要它的食譜就不會推薦。瓦斯爐、平底鍋、炒鍋視為每個家都有。")
+    people = int(st.session_state.get('people', 2))
+    diet = list(st.session_state.get('diet') or [])
+    app_have = list(st.session_state.get('appl') or [])
+    ask_text = st.session_state.get('ask', '')
+    ask = dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None)
+    if ask_text.strip():
+        _sig = (ask_text.strip(), tuple(have))
+        if st.session_state.get('ask_sig') != _sig:
+            _n = st.session_state.get('ask_n', 0)
+            _free_ok = bool(own_key) or _n < MAX_FREE_ASK
+            st.session_state['ask_res'] = parse_request(ask_text, have, api_key=own_key or None, use_ai=_free_ok)
+            st.session_state['ask_sig'] = _sig
+            if st.session_state['ask_res']['source'].startswith('AI') and not own_key: st.session_state['ask_n'] = _n + 1
+        ask = st.session_state['ask_res']
+
+    # 條件摘要:一眼看到現在的設定,想改就回上一頁
+    _q = lambda h: f"{h} × {fmt_qty(qty[R.SAME.get(h, h)])}" if qty.get(R.SAME.get(h, h)) else h
+    _bits = (['快速簡單'] if ask['quick'] else []) + (['不油炸'] if ask['light'] else []) \
+        + [f'一定用{x}' for x in ask['must_use']] + [f'不要{x}' for x in ask['exclude']]
+    with st.container(border=True):
+        st.markdown(row_chips('冰箱', [_q(h) for h in have], 'have'), unsafe_allow_html=True)
+        _meta = [f'{people} 人', ('、'.join(diet) if diet else '沒有飲食限制'),
+                 ('家電:全部' if len(app_have) == len(APPLIANCES) else ('家電:' + ('、'.join(app_have) if app_have else '只有瓦斯爐'))) ] + _bits
+        st.markdown('<div class="chips">' + ''.join(f'<span class="chip meta">{m}</span>' for m in _meta) + '</div>', unsafe_allow_html=True)
+        if ask_text.strip() and (ask['ignored'] or not _bits):
+            st.caption(('沒有套用:' + '、'.join(ask['ignored']) + '。' if ask['ignored'] else '沒有抓到可用的條件。')
+                       + (f"(AI 暫時不能用,已改用規則)" if ask.get('error') else ''))
+        with st.container(horizontal=True):
+            st.button('改食材', key='edit0', type='tertiary', on_click=go, args=(0,))
+            st.button('改人數與限制', key='edit1', type='tertiary', on_click=go, args=(1,))
+
     excl = sorted({x for d_ in diet for x in DIET[d_]} | set(ask['exclude']))
     dfx = diet_filter(df, diet)
     dfx = dfx[dfx['need_app'].map(lambda s_: set(s_) <= set(app_have))]
@@ -418,13 +532,15 @@ with tab_find:
     _h2 = [h for h in have if h not in ask['exclude']]
     have = _h2 or have                       # 不要的食材不算「你想用掉的」
 
-    # ---------- 篩選設定 ----------
-    with st.expander("篩選設定"):
+    mode = st.segmented_control("看法", ['單道菜', '配一餐', '連續配餐'], default='單道菜', selection_mode='single',
+                                label_visibility='collapsed', key='mode') or '單道菜'
+
+    with st.expander("進階篩選"):
         c1, c2 = st.columns(2)
         miss_n = c1.slider("最多需採買幾樣主食材(可替代、可省略的不算)", 0, 4, 2)
         top_n = c2.slider("最多顯示幾道菜", 5, 50, 20)
         cat_keys = st.multiselect("料理類型(不選 = 全部)", list(CAT_NAME), format_func=lambda k: CAT_NAME[k])
-        must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have, default=[x for x in ask['must_use'] if x in have]) if have else []
+        must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have, default=[x for x in ask['must_use'] if x in have])
         pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
         strict = st.checkbox("只推薦「調味料我都有」的食譜", value=False)
         only_ready = st.checkbox("只顯示現有食材可完成的", value=False, help="包含食材都齊全的,以及用替代或省略就能煮的菜")
@@ -432,21 +548,13 @@ with tab_find:
         use_sub = True
         if st.query_params.get("demo") == "1":      # 展示用:網址後面加 ?demo=1 才會出現,可以關掉替代功能做對比
             use_sub = st.checkbox("【展示用】開啟缺料變通", value=True)
-        st.caption("排序:越能用到你輸入的食材、缺料越少越前面,並讓相似的食譜分散開。")
 
     # ---------- 結果 ----------
-    mode = '單道菜'
-    if have:
-        mode = st.segmented_control("看法", ['單道菜', '配一餐', '連續配餐'], default='單道菜', selection_mode='single',
-                                    label_visibility='collapsed', key='mode',
-                                    help="配一餐:主菜+蔬菜+湯。連續配餐:連續配好幾餐,並列出要採買的食材。") or '單道菜'
     # ---------- 今天怎麼吃(配餐用):幾個人、幾菜幾湯 ----------
     fmt_sel, scale = '二菜一湯', people / 2
     if have and mode in ('配一餐', '連續配餐'):
-        with st.container(border=True):
-            st.markdown('<div class="ttl"><span>今天怎麼吃</span></div>', unsafe_allow_html=True)
-            opt = st.segmented_control("菜單形式", ['依人數建議'] + list(MEAL_FORMATS), default='依人數建議', selection_mode='single', key='fmt')
-            fmt_sel = suggest_format(people) if opt in (None, '依人數建議') else opt
+        opt = st.segmented_control("菜單形式", ['依人數建議'] + list(MEAL_FORMATS), default='依人數建議', selection_mode='single', key='fmt')
+        fmt_sel = suggest_format(people) if opt in (None, '依人數建議') else opt
     _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must,
                 fmt=fmt_sel, qty=qty, scale=scale)
     if have and mode == '配一餐':
@@ -454,7 +562,7 @@ with tab_find:
         if not plans:
             st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定(例如取消「只顯示現有食材可完成的」、提高可採買的樣數)</p></div>', unsafe_allow_html=True)
         else:
-            st.markdown('<div class="note">這桌菜合起來用到最多你有的食材、要另外買的最少;三套菜單的主菜不重複。點一道菜看做法。</div>', unsafe_allow_html=True)
+            st.markdown('<div class="note">點一道菜看做法;三套菜單的主菜不重複。</div>', unsafe_allow_html=True)
             grid(list(enumerate(plans, 1)), 3, lambda kp: render_menu(kp[1], f"菜單 {kp[0]}", kp[0]))
     elif have and mode == '連續配餐':
         n_meals = st.slider("要配幾餐", 2, 5, 3)
@@ -507,35 +615,3 @@ with tab_find:
             st.caption(f"顯示前 {len(res)} 道。")
             grid([r for _, r in res.iterrows()], 2, card)
 
-# ---------- 它怎麼運作 ----------
-with tab_about:
-    st.markdown("#### 這個系統在做什麼")
-    st.markdown('<div class="aboutgrid">'
-                '<div class="card2"><h4>1. 認得食材</h4>輸入或照片(Gemini 辨識)轉成標準食材名稱,台灣用語、別名、醬料都會處理。</div>'
-                '<div class="card2"><h4>2. 排序與缺料變通</h4>依用到幾樣食材、缺幾樣來排序;缺料時用替代表與資料推算(人工審過)找出可換的食材,或判斷可省略,並說明味道與烹煮差異。</div>'
-                '<div class="card2"><h4>3. 配成一餐</h4>依人數與幾菜幾湯(一菜一湯到五菜一湯)一起挑,讓整桌菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。先問幾個人吃、飲食限制、家裡有哪些廚房電器,份量依人數換算;輸入食材數量時,會檢查食譜需要的量夠不夠;也能用一句話說出今天想怎麼吃(例如「快一點、清爽」),轉成條件再推薦。</div>'
-                '<div class="card2"><h4>4. 飲食限制</h4>可排除豬、牛、羊、雞鴨、海鮮,或蛋奶素;連用量文字裡的火腿腸、蠔油、高湯都會檢查。</div>'
-                '</div>', unsafe_allow_html=True)
-    st.markdown("#### 實驗結果")
-    st.caption("24 組情境(20 組隨機、4 組自訂),看推薦前 10 道,指標與規則由我們自己設計,樣本不大,只代表初步結果。")
-    st.markdown("**缺料變通有沒有用:前 10 道裡不用買東西的道數**")
-    st.markdown('<div class="bars">' + bar("關鍵字比對(基準)", 2.62, 5, "2.62") + bar("現行排序", 3.79, 5, "3.79")
-                + bar("加上缺料變通", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
-    st.markdown("**逐項拆解:替代與省略要合用才有效**")
-    st.markdown('<div class="bars">' + bar("完全不變通", 3.79, 5, "3.79") + bar("只加「可省略」", 3.58, 5, "3.58", "lo")
-                + bar("只加「手寫替代」", 3.25, 5, "3.25", "lo") + bar("替代 + 省略", 4.17, 5, "4.17", "hi")
-                + bar("再加資料推算替代", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
-    st.markdown("**照片辨識:自己訓練的 YOLO vs 網站使用的 Gemini(44 張真實冰箱照片、26 個食材答案)**")
-    st.markdown('<div class="bars">' + bar("YOLO 抓到的比例", 0.15, 1, "15%", "lo") + bar("Gemini 抓到的比例", 0.50, 1, "50%", "hi")
-                + bar("YOLO 抓到的正確率", 0.06, 1, "6%", "lo") + bar("Gemini 抓到的正確率", 0.21, 1, "21%") + '</div>', unsafe_allow_html=True)
-    st.markdown("#### 已知限制")
-    st.markdown("- 替代表由 AI 起草、部分經人工審查;烹煮時間為一般參考,不是每道菜的實測。\n"
-                "- 照片辨識會把醬料、罐頭一併列出,正確率偏低;辨識後請自己確認食材。\n"
-                "- 配一餐在食材少於 3 樣時效果有限。\n"
-                "- 食譜資料沒有標示幾人份,人數換算是估計(假設一道約 2 人份)。\n"
-                "- 「一句話」條件由 Gemini 或關鍵字規則解析,只認得常見說法(快、清爽、不要○○、想用○○),聽不懂的會列出來;「不油炸」是用菜名與步驟的關鍵字判斷。\n"
-                "- 廚房電器是依食譜文字裡的關鍵字判斷(烤箱、氣炸鍋、微波爐、壓力鍋、蒸籠、果汁機);「烤箱或氣炸鍋都可以」這類二選一的食譜,沒有的那一種也會被排除。\n"
-                "- 食譜資料多來自大陸食譜,已修正部分用語,仍可能有不順之處。")
-
-st.divider()
-st.caption(f"食譜資料來源:HowToCook(Unlicense,公有領域)。食材辨識使用 Google Gemini。本網站為專題作品。　資料版本 {SIG}・共 {len(df)} 道")
