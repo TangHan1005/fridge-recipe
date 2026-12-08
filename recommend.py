@@ -593,6 +593,17 @@ _LIGHT = re.compile(r'清爽|清淡|不油|少油|不要太油|不想吃油|不�
 _NEG = re.compile(r'(?:不要|不吃|不想吃|不想用|別放|別加|不加|不放|避開|沒有要|過敏)\s*(?:放|加|用|有|吃)?\s*([^,。,、;;!!\s和跟及]{1,8})')
 
 
+_FILLER = re.compile(r'今天|今晚|晚餐|午餐|早餐|晚上|中午|現在|想吃|想喝|想要|想|要|我|很|有點|就好|一點|點|吃|的|比較|最好|可以|希望|給我|幫我|請|一下|還有|而且|然後|跟|和|及|也|都|是|有|啊|喔|吧|了|不太|太')
+def _leftover(text):
+    """規則沒用到的詞:把已認得的說法、食材、語助詞拿掉,剩下的(兩個字以上)就是「沒聽懂」。"""
+    s = _NEG.sub(' ', _QUICK.sub(' ', _LIGHT.sub(' ', unicodedata.normalize('NFKC', text or ''))))
+    s = t2s.convert(s).lower()
+    for sa in SAUCE_S: s = s.replace(sa, ' ')
+    for al in ALIAS_SORTED: s = s.replace(al, ' ')
+    s = _FILLER.sub(' ', s)
+    return [w for w in re.split(r'[\s,。,、;!?？~]+', s) if len(w) >= 2]
+
+
 def parse_request_rules(text, have):
     """不靠 AI 的備案:用關鍵字抓「快/清爽/不要○○/想用○○」。看不懂的字會被略過。"""
     text = unicodedata.normalize('NFKC', text or '')
@@ -608,7 +619,7 @@ def parse_request_rules(text, have):
     must = sorted(h for h in have if SAME.get(h, h) in _c(pos_ing))
     ignored = sorted(i for i in pos_ing if SAME.get(i, i) not in have_c)
     return dict(quick=bool(_QUICK.search(text)), light=bool(_LIGHT.search(text)),
-                must_use=must, exclude=sorted(excl), ignored=ignored + unk, source='關鍵字規則')
+                must_use=must, exclude=sorted(excl), ignored=ignored + unk + _leftover(text), source='關鍵字規則')
 
 
 def parse_request_ai(text, have, api_key=None):
@@ -622,7 +633,8 @@ def parse_request_ai(text, have, api_key=None):
 {{"quick": true或false,    // 想要簡單、快速、省力
   "light": true或false,    // 想要清爽、少油、不油炸
   "must_use": [],          // 使用者明確想吃或想先用掉的食材,只能從冰箱食材中選
-  "exclude": []            // 使用者明確不要的食材(例如 香菜、辣椒),用中文食材名稱
+  "exclude": [],           // 使用者明確不要的食材(例如 香菜、辣椒),用中文食材名稱
+  "unmatched": []          // 使用者說了、但上面都放不進去的需求(例如 多蔬菜、低卡),照原話列出
 }}
 沒有明確說到的就用 false 或空陣列,不要猜。"""
     raw = generate_text(prompt, api_key)
@@ -638,6 +650,7 @@ def parse_request_ai(text, have, api_key=None):
         hit = {h for h in have if h == x or SAME.get(h, h) == SAME.get(x, x)}
         must |= hit
         if not hit: ign.append(str(x))                                # AI 說要用,但不在你輸入的食材裡
+    ign += [str(x) for x in (j.get('unmatched') or [])]
     return dict(quick=bool(j.get('quick')), light=bool(j.get('light')), must_use=sorted(must - excl),
                 exclude=sorted(excl), ignored=ign, source='AI(Gemini)')
 

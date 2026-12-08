@@ -375,13 +375,8 @@ with tab_find:
     if have:
         with st.container(border=True):
             st.markdown('<div class="ttl"><span>你的條件</span></div>', unsafe_allow_html=True)
-            c1, c2, c3 = st.columns([1, 2, 2])
-            people = int(c1.number_input("幾個人吃", 1, 12, 2, key='people', help="份量會依人數換算;配一餐會依人數建議幾菜幾湯"))
-            diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
-            app_have = c3.multiselect("家裡有哪些廚房電器", list(APPLIANCES), default=list(APPLIANCES), key='appl',
-                                      help="沒有的請取消勾選,需要它的食譜就不會推薦。瓦斯爐、平底鍋、炒鍋視為每個家都有。")
             ask_text = st.text_input("今天想怎麼吃(一句話,選填)", key='ask', placeholder="例如:今天很累,想吃快一點、清爽、不要香菜",
-                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),再交給推薦去算。解析結果會列在下面,看錯了可以改寫。")
+                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),三種看法都會套用;按「請 AI 主廚」時也會一併參考。解析結果列在下面,看錯了可以改寫。")
             if ask_text.strip():
                 _sig = (ask_text.strip(), tuple(have))
                 if st.session_state.get('ask_sig') != _sig:
@@ -394,9 +389,14 @@ with tab_find:
                 _bits = (['快速簡單(難度 1~2)'] if ask['quick'] else []) + (['不油炸'] if ask['light'] else []) \
                     + [f'一定用 {x}' for x in ask['must_use']] + [f'不要 {x}' for x in ask['exclude']]
                 st.markdown(row_chips('我的理解', _bits or ['沒有抓到可用的條件'], 'have' if _bits else 'need') , unsafe_allow_html=True)
-                if ask['ignored']: st.caption("看不懂或沒用到:" + "、".join(ask['ignored']) + "(不是你輸入的食材,或不在資料庫裡)")
+                if ask['ignored']: st.caption("看不懂或沒用到:" + "、".join(ask['ignored']) + "(系統目前處理不了這些說法,沒有套用)")
                 st.caption(f"解析方式:{ask['source']}" + (f"(AI 暫時不能用,已改用規則:{ask['error']})" if ask.get('error') else '')
                            + "。規則只認得常見說法;AI 解析的結果也會再用規則檢查。")
+            c1, c2, c3 = st.columns([1, 2, 2])
+            people = int(c1.number_input("幾個人吃", 1, 12, 2, key='people', help="份量會依人數換算;配一餐會依人數建議幾菜幾湯"))
+            diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
+            app_have = c3.multiselect("家裡有哪些廚房電器", list(APPLIANCES), default=list(APPLIANCES), key='appl',
+                                      help="沒有的請取消勾選,需要它的食譜就不會推薦。瓦斯爐、平底鍋、炒鍋視為每個家都有。")
     excl = sorted({x for d_ in diet for x in DIET[d_]} | set(ask['exclude']))
     dfx = diet_filter(df, diet)
     dfx = dfx[dfx['need_app'].map(lambda s_: set(s_) <= set(app_have))]
@@ -434,9 +434,8 @@ with tab_find:
             st.markdown('<div class="ttl"><span>今天怎麼吃</span></div>', unsafe_allow_html=True)
             opt = st.segmented_control("菜單形式", ['依人數建議'] + list(MEAL_FORMATS), default='依人數建議', selection_mode='single', key='fmt')
             fmt_sel = suggest_format(people) if opt in (None, '依人數建議') else opt
-            note = st.text_input("想吃什麼、不想吃什麼(選填,給 AI 主廚參考)", key='note', placeholder="例如:小孩也要吃、不要太辣、想吃清爽一點")
             st.caption(f"{people} 人 → {fmt_sel}。食譜資料沒有標示幾人份,這裡假設一道食譜約 2 人份(是估計),用量與食材夠不夠都依人數比例換算。")
-            chef_clicked = st.button("請 AI 主廚依這些條件設計一桌菜(實驗功能)", key='chef_btn')
+            chef_clicked = st.button("請 AI 主廚依這些條件設計一桌菜", key='chef_btn')
     _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must,
                 fmt=fmt_sel, qty=qty, scale=scale)
     if have and mode in ('配一餐', '連續配餐'):
@@ -446,7 +445,7 @@ with tab_find:
                 try:
                     _ps = plan_meal(dfx, have, n_plans=1, **_mkw)
                     refs = [dict(name=d_['name'], ing=list(df.loc[d_['idx'], 'ing_main'])) for d_ in (_ps[0]['dishes'] if _ps else [])]
-                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, (note + ' ' + ask_text).strip(), excl, pantry, refs, api_key=own_key or None), None)
+                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, ask_text.strip(), excl, pantry, refs, api_key=own_key or None), None)
                 except Exception as e:
                     st.session_state['chef_out'] = (sig, None, str(e))
         _co = st.session_state.get('chef_out')
