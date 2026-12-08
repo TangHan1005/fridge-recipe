@@ -2,7 +2,7 @@ import hashlib, re, contextlib
 import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
-                       parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS, ai_menu,
+                       parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS,
                        APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request)
 
 MAX_FREE_ASK = 10       # 每位訪客最多用網站金鑰讓 AI 解析幾次「一句話條件」,超過改用關鍵字規則
@@ -384,7 +384,7 @@ with tab_find:
         with st.container(border=True):
             st.markdown('<div class="ttl"><span>你的條件</span></div>', unsafe_allow_html=True)
             ask_text = st.text_input("今天想怎麼吃(一句話,選填)", key='ask', placeholder="例如:今天很累,想吃快一點、清爽、不要香菜",
-                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),三種看法都會套用;按「請 AI 主廚」時也會一併參考。解析結果列在下面,看錯了可以改寫。")
+                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),三種看法都會套用。解析結果列在下面,看錯了可以改寫。")
             if ask_text.strip():
                 _sig = (ask_text.strip(), tuple(have))
                 if st.session_state.get('ask_sig') != _sig:
@@ -436,34 +436,14 @@ with tab_find:
                                     label_visibility='collapsed', key='mode',
                                     help="配一餐:主菜+蔬菜+湯。連續配餐:連續配好幾餐,並列出要採買的食材。") or '單道菜'
     # ---------- 今天怎麼吃(配餐用):幾個人、幾菜幾湯 ----------
-    fmt_sel, note, scale, chef_clicked = '二菜一湯', '', people / 2, False
+    fmt_sel, scale = '二菜一湯', people / 2
     if have and mode in ('配一餐', '連續配餐'):
         with st.container(border=True):
             st.markdown('<div class="ttl"><span>今天怎麼吃</span></div>', unsafe_allow_html=True)
             opt = st.segmented_control("菜單形式", ['依人數建議'] + list(MEAL_FORMATS), default='依人數建議', selection_mode='single', key='fmt')
             fmt_sel = suggest_format(people) if opt in (None, '依人數建議') else opt
-            st.caption(f"{people} 人 → {fmt_sel}。食譜資料沒有標示幾人份,這裡假設一道食譜約 2 人份(是估計),用量與食材夠不夠都依人數比例換算。")
-            chef_clicked = st.button("請 AI 主廚依這些條件設計一桌菜", key='chef_btn')
     _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must,
                 fmt=fmt_sel, qty=qty, scale=scale)
-    if have and mode in ('配一餐', '連續配餐'):
-        sig = (tuple(have), people, fmt_sel, note, ask_text, str(sorted(qty.items())), tuple(diet))
-        if chef_clicked:
-            with st.spinner("AI 主廚正在想菜單…"):
-                try:
-                    _ps = plan_meal(dfx, have, n_plans=1, **_mkw)
-                    refs = [dict(name=d_['name'], ing=list(df.loc[d_['idx'], 'ing_main'])) for d_ in (_ps[0]['dishes'] if _ps else [])]
-                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, ask_text.strip(), excl, pantry, refs, api_key=own_key or None), None)
-                except Exception as e:
-                    st.session_state['chef_out'] = (sig, None, str(e))
-        _co = st.session_state.get('chef_out')
-        if _co and _co[0] == sig:
-            with st.container(border=True):
-                st.markdown('<div class="ttl"><span>AI 主廚的菜單</span></div>', unsafe_allow_html=True)
-                if _co[2]: st.error(f"AI 主廚暫時沒有回應:{_co[2]}")
-                else:
-                    st.markdown(_co[1])
-                    st.caption("以上由 Gemini 依你的食材、人數和資料庫裡最接近的食譜生成,不是資料庫裡的食譜,做法與份量沒有經過驗證,請當成參考。")
     if have and mode == '配一餐':
         plans = plan_meal(dfx, have, **_mkw)
         if not plans:
@@ -528,7 +508,7 @@ with tab_about:
     st.markdown('<div class="aboutgrid">'
                 '<div class="card2"><h4>1. 認得食材</h4>輸入或照片(Gemini 辨識)轉成標準食材名稱,台灣用語、別名、醬料都會處理。</div>'
                 '<div class="card2"><h4>2. 排序與缺料變通</h4>依用到幾樣食材、缺幾樣來排序;缺料時用替代表與資料推算(人工審過)找出可換的食材,或判斷可省略,並說明味道與烹煮差異。</div>'
-                '<div class="card2"><h4>3. 配成一餐</h4>依人數與幾菜幾湯(一菜一湯到五菜一湯)一起挑,讓整桌菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。先問幾個人吃、飲食限制、家裡有哪些廚房電器,份量依人數換算;輸入食材數量時,會檢查食譜需要的量夠不夠;還可以請 AI 主廚依食材與人數設計一桌菜。</div>'
+                '<div class="card2"><h4>3. 配成一餐</h4>依人數與幾菜幾湯(一菜一湯到五菜一湯)一起挑,讓整桌菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。先問幾個人吃、飲食限制、家裡有哪些廚房電器,份量依人數換算;輸入食材數量時,會檢查食譜需要的量夠不夠;也能用一句話說出今天想怎麼吃(例如「快一點、清爽」),轉成條件再推薦。</div>'
                 '<div class="card2"><h4>4. 飲食限制</h4>可排除豬、牛、羊、雞鴨、海鮮,或蛋奶素;連用量文字裡的火腿腸、蠔油、高湯都會檢查。</div>'
                 '</div>', unsafe_allow_html=True)
     st.markdown("#### 實驗結果")
@@ -547,7 +527,8 @@ with tab_about:
     st.markdown("- 替代表由 AI 起草、部分經人工審查;烹煮時間為一般參考,不是每道菜的實測。\n"
                 "- 照片辨識會把醬料、罐頭一併列出,正確率偏低;辨識後請自己確認食材。\n"
                 "- 配一餐在食材少於 3 樣時效果有限。\n"
-                "- 食譜資料沒有標示幾人份,人數換算是估計(假設一道約 2 人份);AI 主廚的菜單由 Gemini 生成,沒有經過驗證。\n"
+                "- 食譜資料沒有標示幾人份,人數換算是估計(假設一道約 2 人份)。\n"
+                "- 「一句話」條件由 Gemini 或關鍵字規則解析,只認得常見說法(快、清爽、不要○○、想用○○),聽不懂的會列出來;「不油炸」是用菜名與步驟的關鍵字判斷。\n"
                 "- 廚房電器是依食譜文字裡的關鍵字判斷(烤箱、氣炸鍋、微波爐、壓力鍋、蒸籠、果汁機);「烤箱或氣炸鍋都可以」這類二選一的食譜,沒有的那一種也會被排除。\n"
                 "- 食譜資料多來自大陸食譜,已修正部分用語,仍可能有不順之處。")
 
