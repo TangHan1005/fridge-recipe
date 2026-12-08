@@ -1,7 +1,9 @@
+import ast
 import json, os, re, unicodedata
 import pandas as pd
 from opencc import OpenCC
 t2s = OpenCC('t2s')
+S2T = OpenCC('s2t')
 
 _TERMS = {}
 _STATE = {'stamp': None}
@@ -587,9 +589,47 @@ def explain(r, n_have, qty_given=False, need_app=None, fried=False):
     return out
 
 
+# ================= 食譜標籤:辣、蔬菜為主、低熱量 =================
+_SPICY = re.compile(r'辣椒|辣油|辣醬|豆瓣|花椒|剁椒|泡椒|小米椒|朝天椒|麻辣|泡菜|辣')
+_VEGW = {'白菜', '高麗菜', '青江菜', '菠菜', '小白菜', '空心菜', '花椰菜', '青花菜', '芹菜', '韭菜', '茄子', '番茄', '小黃瓜', '香菇', '金針菇',
+         '豆芽菜', '青椒', '彩椒', '南瓜', '蘆筍', '四季豆', '秋葵', '萵苣', '櫛瓜', '紅蘿蔔', '白蘿蔔', '洋蔥', '木耳', '蒜苗', '青蔥', '蔥',
+         '娃娃菜', '菜心', '茼蒿', '毛豆', '山藥', '蓮藕'}
+LOWCAL_KCAL = 500          # 「低熱量」的門檻:食譜標示的整道熱量 ≤ 500 大卡(資料裡的估計值,不是每人份)
+
+
+def _lst(x):
+    if isinstance(x, str):
+        try: return list(ast.literal_eval(x))
+        except Exception: return []
+    return list(x) if x is not None else []
+
+
+def is_spicy(r):
+    """食譜的主要食材、調味或菜名帶辣椒、豆瓣醬、花椒、泡菜等(「可選」的行不算)"""
+    items = _lst(r.get('ing_main')) + _lst(r.get('ing_pantry')) + _lst(r.get('ing_minor'))
+    amt = [x for x in _lst(r.get('amounts_tw')) if not re.search('可選|可选', str(x))]
+    return bool(_SPICY.search(str(r.get('name_tw', '')) + ' '.join(map(str, items)) + ' '.join(map(str, amt))))
+
+
+def is_veggie(r):
+    """蔬菜類料理,或主要食材有一半以上是蔬菜(馬鈴薯、地瓜這類澱粉類不算)"""
+    if r.get('category') == 'vegetable_dish': return True
+    m = _lst(r.get('ing_main'))
+    return bool(m) and sum(1 for x in m if x in _VEGW or x.endswith(('菜', '瓜', '筍', '菇'))) / len(m) >= 0.5
+
+
+def is_lowcal(r):
+    k = r.get('kcal')
+    try: return k is not None and float(k) == float(k) and float(k) <= LOWCAL_KCAL
+    except (TypeError, ValueError): return False
+
+
 # ================= 一句話下條件 =================
 _QUICK = re.compile(r'快一?點|快速|簡單|省事|懶|趕時間|不想煮太久|沒時間|很累|好煮|方便')
 _LIGHT = re.compile(r'清爽|清淡|不油|少油|不要太油|不想吃油|不要炸|不吃炸|低油|健康|減脂|減肥')
+_MILD = re.compile(r'不要太辣|不太辣|別太辣|不想吃辣|不吃辣|不能吃辣|不敢吃辣|不要辣(?!椒)|不辣|小孩|小朋友|孩子|兒童|寶寶|幼兒')
+_VEG = re.compile(r'多蔬菜|蔬菜多|多吃菜|多一點菜|多菜|想吃菜|青菜|吃菜|蔬食')
+_LOWCAL = re.compile(r'低卡|低熱量|低脂|少熱量|熱量低|控制熱量|減肥|減脂|瘦身|減重|健康')
 _NEG = re.compile(r'(?:不要|不吃|不想吃|不想用|別放|別加|不加|不放|避開|沒有要|過敏)\s*(?:放|加|用|有|吃)?\s*([^,。,、;;!!\s和跟及]{1,8})')
 
 
@@ -601,12 +641,18 @@ def _leftover(text):
     for sa in SAUCE_S: s = s.replace(sa, ' ')
     for al in ALIAS_SORTED: s = s.replace(al, ' ')
     s = _FILLER.sub(' ', s)
-    return [w for w in re.split(r'[\s,。,、;!?？~]+', s) if len(w) >= 2]
+    return [S2T.convert(w) for w in re.split(r'[\s,。,、;!?？~]+', s) if len(w) >= 2]
+
+
+def _prefs(text):
+    return dict(mild=bool(_MILD.search(text)), veg=bool(_VEG.search(text)), lowcal=bool(_LOWCAL.search(text)))
 
 
 def parse_request_rules(text, have):
     """不靠 AI 的備案:用關鍵字抓「快/清爽/不要○○/想用○○」。看不懂的字會被略過。"""
     text = unicodedata.normalize('NFKC', text or '')
+    prefs = _prefs(text)
+    text = _VEG.sub(' ', _LOWCAL.sub(' ', _MILD.sub(' ', text)))        # 偏好說法先拿掉,免得被當成食材或沒聽懂
     excl = set()
     unk = []
     for m in _NEG.finditer(text):
@@ -618,7 +664,7 @@ def parse_request_rules(text, have):
     have_c = _c(have)
     must = sorted(h for h in have if SAME.get(h, h) in _c(pos_ing))
     ignored = sorted(i for i in pos_ing if SAME.get(i, i) not in have_c)
-    return dict(quick=bool(_QUICK.search(text)), light=bool(_LIGHT.search(text)),
+    return dict(quick=bool(_QUICK.search(text)), light=bool(_LIGHT.search(text)), **prefs,
                 must_use=must, exclude=sorted(excl), ignored=ignored + unk + _leftover(text), source='關鍵字規則')
 
 
@@ -632,6 +678,9 @@ def parse_request_ai(text, have, api_key=None):
 輸出格式:
 {{"quick": true或false,    // 想要簡單、快速、省力
   "light": true或false,    // 想要清爽、少油、不油炸
+  "mild": true或false,     // 不要辣,或是小孩、小朋友要一起吃
+  "veg": true或false,      // 想多吃蔬菜
+  "lowcal": true或false,   // 想低熱量、減肥、減脂
   "must_use": [],          // 使用者明確想吃或想先用掉的食材,只能從冰箱食材中選
   "exclude": [],           // 使用者明確不要的食材(例如 香菜、辣椒),用中文食材名稱
   "unmatched": []          // 使用者說了、但上面都放不進去的需求(例如 多蔬菜、低卡),照原話列出
@@ -651,14 +700,15 @@ def parse_request_ai(text, have, api_key=None):
         must |= hit
         if not hit: ign.append(str(x))                                # AI 說要用,但不在你輸入的食材裡
     ign += [str(x) for x in (j.get('unmatched') or [])]
-    return dict(quick=bool(j.get('quick')), light=bool(j.get('light')), must_use=sorted(must - excl),
+    return dict(quick=bool(j.get('quick')), light=bool(j.get('light')), mild=bool(j.get('mild')), veg=bool(j.get('veg')),
+                lowcal=bool(j.get('lowcal')), must_use=sorted(must - excl),
                 exclude=sorted(excl), ignored=ign, source='AI(Gemini)')
 
 
 def parse_request(text, have, api_key=None, use_ai=True):
     """一句話 → 條件。有金鑰且 use_ai 時用 AI,失敗就退回關鍵字規則。回傳 dict,多一個 'error' 說明退回原因。"""
     if not (text or '').strip():
-        return dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None)
+        return dict(quick=False, light=False, mild=False, veg=False, lowcal=False, must_use=[], exclude=[], ignored=[], source='', error=None)
     err = None
     if use_ai and _get_key(api_key):
         try:

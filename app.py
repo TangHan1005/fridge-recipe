@@ -3,7 +3,7 @@ import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
                        parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS,
-                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request, simple_soup, describe)
+                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, is_spicy, is_veggie, is_lowcal, parse_request, simple_soup, describe)
 
 MAX_FREE_ASK = 10       # 每位訪客最多用網站金鑰讓 AI 解析幾次「一句話條件」,超過改用關鍵字規則
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
@@ -15,7 +15,7 @@ EXAMPLES = [('雞蛋 + 番茄', '雞蛋 番茄'), ('雞肉 + 洋蔥 + 馬鈴薯'
 
 st.set_page_config(page_title="智慧冰箱食譜", page_icon="🧊", layout="wide")
 
-ACCENT = "#2f7d6b"
+ACCENT = "#B7791F"
 INK = "#5a4a42"
 
 
@@ -39,8 +39,8 @@ CARROT = _svg('<path d="M21 20c4-5 18-5 22 0L35 57c-1 3-5 3-6 0z" fill="#d9a066"
               '<path d="M27 33h5M33 42h4" stroke="#b9803f" stroke-width="1.6" stroke-linecap="round"/>' + _face(32, 29, k=0.8))
 BROCCOLI = _svg('<path d="M26 34h12l2 21a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3z" fill="#cfd9b0"/><circle cx="21" cy="27" r="10" fill="#8fa886"/><circle cx="32" cy="20" r="12" fill="#a3b896"/><circle cx="43" cy="27" r="10" fill="#8fa886"/><circle cx="32" cy="31" r="9" fill="#a3b896"/>' + _face(32, 46, k=0.75))
 FISH = _svg('<path d="M10 32c7-12 24-14 34-4l10-8v24l-10-8c-10 10-27 8-34-4z" fill="#8fb0b8"/><path d="M44 28l10-8v24l-10-8z" fill="#6f97a1"/><path d="M22 24c4 4 4 12 0 16" fill="none" stroke="#6f97a1" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="30" r="2.2" fill="#5a4a42"/><path d="M12 35q3 3 6 0" stroke="#5a4a42" stroke-width="1.7" fill="none" stroke-linecap="round"/><circle cx="21" cy="35" r="2.3" fill="#e3a99b" opacity=".6"/>')
-FRIDGE_ICON = _svg('<rect x="13" y="4" width="38" height="56" rx="11" fill="#bcd1c4" stroke="#6e8b78" stroke-width="2.4"/><path d="M13 28h38" stroke="#6e8b78" stroke-width="2.4"/><rect x="42" y="14" width="3.4" height="8" rx="1.7" fill="#6e8b78"/><rect x="42" y="34" width="3.4" height="12" rx="1.7" fill="#6e8b78"/>' + _face(28, 16, k=0.8)
-                   + '<circle cx="26" cy="44" r="5" fill="#cf8a72"/><path d="M26 39l2-3" stroke="#6e8b78" stroke-width="1.6" stroke-linecap="round"/>', 52, 52, cls="bob")
+FRIDGE_ICON = _svg('<rect x="13" y="4" width="38" height="56" rx="11" fill="#FBE7A8" stroke="#C9A04A" stroke-width="2.4"/><path d="M13 28h38" stroke="#C9A04A" stroke-width="2.4"/><rect x="42" y="14" width="3.4" height="8" rx="1.7" fill="#C9A04A"/><rect x="42" y="34" width="3.4" height="12" rx="1.7" fill="#C9A04A"/>' + _face(28, 16, k=0.8)
+                   + '<circle cx="26" cy="44" r="5" fill="#cf8a72"/><path d="M26 39l2-3" stroke="#C9A04A" stroke-width="1.6" stroke-linecap="round"/>', 52, 52, cls="bob")
 EMPTY_ART = '<div class="parade">' + "".join(f'<div class="bobwrap" style="animation-delay:{i*0.35}s">{x}</div>' for i, x in enumerate([EGG, TOMATO, CARROT, BROCCOLI, FISH])) + '</div>'
 NOTFOUND_ART = '<div class="parade">' + _svg('<circle cx="32" cy="37" r="21" fill="#cf8a72"/><path d="M32 17l-7-5 2 7-8 1 8 4zM32 17l7-5-2 7 8 1-8 4z" fill="#8fa886"/>' + _face(32, 41, mood="sad") + '<path d="M50 14c0-4 6-4 6 0 0 3-4 3-4 7" stroke="#d9a066" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="52" cy="27" r="1.8" fill="#d9a066"/>', 90, 90) + '</div>'
 
@@ -59,13 +59,13 @@ st.markdown(f"""<style>
 .block-container {{ padding-top: 4.6rem; max-width: 1080px; }}
 footer {{ visibility: hidden; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
-.stApp {{ background-image: linear-gradient(180deg, rgba(190,184,160,.42) 0px, rgba(190,184,160,.16) 380px, rgba(190,184,160,.08) 100%); }}
-[data-testid="stVerticalBlockBorderWrapper"] {{ background: rgba(255,250,240,.10); border-color: rgba(150,144,120,.38) !important; }}
-div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
+.stApp {{ background-image: linear-gradient(180deg, rgba(255,222,120,.55) 0px, rgba(255,236,168,.26) 380px, rgba(255,244,200,.10) 100%); }}
+[data-testid="stVerticalBlockBorderWrapper"] {{ background: rgba(255,253,244,.78); border-color: rgba(201,160,70,.36) !important; }}
+div[data-baseweb="input"]:focus-within {{ border-color:#C98A1B !important; }}
 .hero {{ display:flex; align-items:center; gap:14px; margin-bottom:.2rem; }}
 .hero h1 a, .hero [data-testid="stHeaderActionElements"] {{ display:none !important; }}
 .hero h1 {{ margin:0; padding:0 !important; font-size:clamp(1.55rem, 7vw, 2.1rem); letter-spacing:.03em; font-weight:800; }}
-.hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(205,192,140,.6) 62%); padding:0 .15em; }}
+.hero h1 .hl {{ background: linear-gradient(transparent 62%, rgba(255,212,100,.68) 62%); padding:0 .15em; }}
 .hero-sub {{ opacity:.7; margin:.1rem 0 .6rem 66px; font-size:.95rem; }}
 .parade {{ display:flex; justify-content:center; align-items:flex-end; gap:6px; flex-wrap:wrap; }}
 .bob, .bobwrap {{ animation: bob 2.8s ease-in-out infinite; }}
@@ -74,22 +74,22 @@ div[data-baseweb="input"]:focus-within {{ border-color:#8f8a6c !important; }}
 .empty {{ text-align:center; padding:1.4rem 0 .8rem; }}
 .empty p {{ margin:.8rem 0 0; opacity:.75; font-size:1.02rem; }}
 .pill {{ display:inline-block; padding:.14rem .75rem; border-radius:999px; font-size:.86rem; font-weight:700; letter-spacing:.02em; }}
-.pill.ok {{ background:rgba(143,168,134,.28); color:#5d7552; }}
-.pill.sub {{ background:rgba(212,176,120,.32); color:#85622b; }}
-.pill.buy {{ background:rgba(201,139,107,.26); color:#98593b; }}
+.pill.ok {{ background:rgba(150,170,70,.22); color:#5E7A1F; }}
+.pill.sub {{ background:rgba(245,190,70,.30); color:#8A5E0B; }}
+.pill.buy {{ background:rgba(214,150,90,.26); color:#9A5F2A; }}
 .ttl {{ display:flex; align-items:center; gap:10px; font-size:1.3rem; font-weight:800; margin:.1rem 0 .15rem; line-height:1.3; }}
 .ci {{ width:38px; height:38px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none; }}
 [data-testid="stVerticalBlockBorderWrapper"] {{ border-radius:16px; }}
 [class*="st-key-tile"] button {{ border-radius:16px !important; min-height:3.4rem !important; height:auto !important; padding:.7rem 1rem !important; justify-content:flex-start !important; text-align:left !important; }}
 [class*="st-key-tile"] button p {{ text-align:left !important; margin:0 !important; line-height:1.4 !important; }}
-[class*="st-key-tilesel"] button {{ background:rgba(143,138,108,.34) !important; border:2px solid #7d785a !important; }}
-.stButton > button {{ border-radius:999px; border:1.5px solid rgba(150,144,120,.55); background:rgba(190,184,160,.22); font-weight:600; transition: transform .12s; }}
-.stButton > button:hover {{ transform: translateY(-2px); border-color:#8f8a6c; color:#5f5b3f; }}
+[class*="st-key-tilesel"] button {{ background:rgba(245,196,84,.42) !important; border:2px solid #B7791F !important; }}
+.stButton > button {{ border-radius:999px; border:1.5px solid rgba(201,160,70,.50); background:rgba(255,225,140,.42); font-weight:600; transition: transform .12s; }}
+.stButton > button:hover {{ transform: translateY(-2px); border-color:#C98A1B; color:#5A4630; }}
 .note {{ opacity:.7; font-size:.92rem; margin:.1rem 0 .5rem; }}
 </style>""", unsafe_allow_html=True)
 
 st.markdown("""<style>
-:root { --moss:#7d785a; --moss-soft:rgba(143,138,108,.20); --line:rgba(150,144,120,.34); }
+:root { --moss:#B7791F; --moss-soft:rgba(214,160,50,.20); --line:rgba(201,160,70,.32); }
 /* 同一排的卡片等高 */
 [data-testid="stHorizontalBlock"] { align-items:stretch; }
 [data-testid="stColumn"] { display:flex !important; flex-direction:column; }
@@ -100,18 +100,18 @@ st.markdown("""<style>
 .stTabs [data-baseweb="tab-list"] { gap:.4rem; border-bottom:1px solid var(--line); }
 .stTabs [data-baseweb="tab"] { height:2.6rem; padding:0 1.1rem; border-radius:999px 999px 0 0; font-weight:700; }
 .stTabs [data-baseweb="tab-highlight"] { background:var(--moss) !important; height:3px; }
-.stTabs [aria-selected="true"] { color:#4f4b33 !important; }
+.stTabs [aria-selected="true"] { color:#5A4630 !important; }
 /* 輸入列 */
 div[data-baseweb="input"] { border-radius:14px; background:rgba(255,252,245,.85); }
 div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-bottom:.7rem; }
 [data-testid="stTextInput"] label p { font-weight:700; }
 [data-testid="stExpander"] { border-radius:14px; border-color:var(--line) !important; background:rgba(255,252,245,.45); }
-[data-testid="stExpander"] summary:hover { color:#4f4b33; }
+[data-testid="stExpander"] summary:hover { color:#5A4630; }
 /* 莫蘭迪色的選取元件(不用預設橘色) */
 [data-baseweb="radio"] div[role="radio"][aria-checked="true"] > div:first-child, [data-baseweb="radio"] input:checked + div { background:var(--moss) !important; border-color:var(--moss) !important; }
 [data-baseweb="checkbox"] span[aria-checked="true"], [data-baseweb="checkbox"] input:checked + div { background:var(--moss) !important; border-color:var(--moss) !important; }
 [data-baseweb="slider"] [role="slider"] { background:var(--moss) !important; box-shadow:none !important; }
-[data-baseweb="tag"] { background:var(--moss-soft) !important; color:#4f4b33 !important; }
+[data-baseweb="tag"] { background:var(--moss-soft) !important; color:#5A4630 !important; }
 [data-testid="stSegmentedControl"] { margin:.3rem 0 .2rem; }
 [data-testid="stSegmentedControl"] button { border-radius:999px; }
 [data-testid="stSegmentedControl"] button[aria-checked="true"], [data-testid="stSegmentedControl"] button[kind="segmented_controlActive"] { background:var(--moss) !important; color:#fff !important; border-color:var(--moss) !important; }
@@ -128,39 +128,39 @@ div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-
 .stat b { font-size:1.3rem; line-height:1.2; }
 .stat span { font-size:.9rem; opacity:.7; }
 .mt { font-size:.88rem; opacity:.68; margin-left:.7rem; }
-.stat.good b { color:#5d7552; } .stat.warn b { color:#98593b; }
+.stat.good b { color:#5E7A1F; } .stat.warn b { color:#9A5F2A; }
 /* 食譜卡片內部 */
 .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:.3rem 0 .5rem; }
-.chip { display:inline-block; padding:.12rem .62rem; border-radius:999px; font-size:.86rem; background:rgba(190,184,160,.30); }
-.chip.have { background:rgba(143,168,134,.26); color:#4f6747; }
-.chip.need { background:rgba(201,139,107,.22); color:#8a5236; }
-.chip.meta { background:transparent; border:1px solid var(--line); color:#6d6a55; }
+.chip { display:inline-block; padding:.12rem .62rem; border-radius:999px; font-size:.86rem; background:rgba(250,220,130,.42); }
+.chip.have { background:rgba(150,170,70,.20); color:#5E7A1F; }
+.chip.need { background:rgba(214,150,90,.22); color:#9A5F2A; }
+.chip.meta { background:transparent; border:1px solid var(--line); color:#7A6A4F; }
 .lbl { font-size:.84rem; opacity:.62; margin-right:.2rem; flex:none; }
 .row { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; margin:.45rem 0; }
 .badges { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.3rem 0 .4rem; }
-.swap { background:rgba(212,176,120,.16); border-left:3px solid #d4b078; border-radius:10px; padding:.5rem .8rem; margin:.4rem 0; line-height:1.55; }
+.swap { background:rgba(250,200,90,.20); border-left:3px solid #E0B04A; border-radius:10px; padding:.5rem .8rem; margin:.4rem 0; line-height:1.55; }
 .swap .arr { opacity:.55; margin:0 .25rem; }
 .swap .why { font-size:.87rem; opacity:.72; margin-top:.1rem; }
-.swap.omit { background:rgba(143,138,108,.12); border-left-color:#8f8a6c; }
+.swap.omit { background:rgba(190,170,110,.16); border-left-color:#C98A1B; }
 /* 一步一頁的引導 */
 .qtitle { font-size:1.55rem; font-weight:800; margin:1.1rem 0 .2rem; letter-spacing:.02em; }
 .qsub { opacity:.62; font-size:.95rem; margin:0 0 .8rem; }
 .dots { display:flex; gap:.45rem; margin:.6rem 0 .2rem; }
-.dots i { width:2.2rem; height:.28rem; border-radius:999px; background:rgba(150,144,120,.28); }
+.dots i { width:2.2rem; height:.28rem; border-radius:999px; background:rgba(201,160,70,.26); }
 .dots i.on { background:var(--moss); }
 [data-testid="stPills"] button { border-radius:999px; font-size:1.02rem; padding:.45rem 1.1rem; }
 [data-testid="stNumberInput"] input { font-size:1.6rem; text-align:center; font-weight:800; }
 .stButton > button[kind="primary"] { background:var(--moss); border-color:var(--moss); color:#fff; min-height:3rem; font-size:1.05rem; }
-.stButton > button[kind="tertiary"] { background:none; border:none; border-radius:8px; color:#6d6a55; font-weight:600; text-decoration:underline; text-underline-offset:3px; padding:.2rem .3rem; min-height:0; }
-.stButton > button[kind="tertiary"]:hover { transform:none; color:#4f4b33; }
+.stButton > button[kind="tertiary"] { background:none; border:none; border-radius:8px; color:#7A6A4F; font-weight:600; text-decoration:underline; text-underline-offset:3px; padding:.2rem .3rem; min-height:0; }
+.stButton > button[kind="tertiary"]:hover { transform:none; color:#5A4630; }
 .flabel { font-size:.9rem; font-weight:700; opacity:.7; margin:.9rem 0 .25rem; }
 .flabel:first-child { margin-top:.2rem; }
 /* 關於頁 */
 .bars { margin:.4rem 0 1.2rem; }
 .bar { display:grid; grid-template-columns:minmax(8rem,14rem) 1fr 4.2rem; align-items:center; gap:.7rem; margin:.4rem 0; font-size:.92rem; }
-.bar .tr { height:12px; border-radius:999px; background:rgba(150,144,120,.2); overflow:hidden; }
-.bar .fl { height:100%; border-radius:999px; background:#9aa07f; }
-.bar .fl.hi { background:#6f8f6f; } .bar .fl.lo { background:#c4a58a; }
+.bar .tr { height:12px; border-radius:999px; background:rgba(201,160,70,.20); overflow:hidden; }
+.bar .fl { height:100%; border-radius:999px; background:#E2B84F; }
+.bar .fl.hi { background:#9DB04A; } .bar .fl.lo { background:#D9A27A; }
 .bar .v { text-align:right; font-weight:700; }
 .aboutgrid { display:grid; grid-template-columns:repeat(2,1fr); gap:.9rem; }
 @media (max-width:700px) { .aboutgrid { grid-template-columns:1fr; } .bar { grid-template-columns:1fr 3.6rem; } .bar .tr { grid-column:1 / -1; order:3; } }
@@ -348,7 +348,8 @@ def grid(items, n, render):
 R.refresh()
 SIG = data_sig()
 df = load(SIG)
-df = df.assign(need_app=df.apply(needs_appliances, axis=1), fried=df.apply(is_fried, axis=1))      # 每道食譜需要的特殊電器
+df = df.assign(need_app=df.apply(needs_appliances, axis=1), fried=df.apply(is_fried, axis=1),
+               spicy=df.apply(is_spicy, axis=1), veggie=df.apply(is_veggie, axis=1), lowcal=df.apply(is_lowcal, axis=1))      # 每道食譜需要的特殊電器
 if 'ing' not in st.session_state and st.query_params.get('have'):      # 從分享連結進來:帶入食材,直接看結果
     st.session_state['ing'] = st.query_params.get('have')
     st.session_state['step'] = 4
@@ -501,7 +502,7 @@ with tab_find:
     diet = list(st.session_state.get('diet') or [])
     app_have = list(st.session_state.get('appl') or [])
     ask_text = st.session_state.get('ask', '')
-    ask = dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None)
+    ask = dict(quick=False, light=False, mild=False, veg=False, lowcal=False, must_use=[], exclude=[], ignored=[], source='', error=None)
     if ask_text.strip():
         _sig = (ask_text.strip(), tuple(have))
         if st.session_state.get('ask_sig') != _sig:
@@ -514,7 +515,8 @@ with tab_find:
 
     # 條件摘要:一眼看到現在的設定,想改就回上一頁
     _q = lambda h: f"{h} × {fmt_qty(qty[R.SAME.get(h, h)])}" if qty.get(R.SAME.get(h, h)) else h
-    _bits = (['快速簡單'] if ask['quick'] else []) + (['不油炸'] if ask['light'] else []) \
+    _bits = (['快速簡單'] if ask['quick'] else []) + (['不油炸'] if ask['light'] or ask['lowcal'] else []) \
+        + (['不辣'] if ask['mild'] else []) + (['多蔬菜'] if ask['veg'] else []) + (['低熱量'] if ask['lowcal'] else []) \
         + [f'一定用{x}' for x in ask['must_use']] + [f'不要{x}' for x in ask['exclude']]
     with st.container(border=True):
         st.markdown(row_chips('冰箱', [_q(h) for h in have], 'have'), unsafe_allow_html=True)
@@ -532,7 +534,10 @@ with tab_find:
     dfx = diet_filter(df, diet)
     dfx = dfx[dfx['need_app'].map(lambda s_: set(s_) <= set(app_have))]
     if ask['quick']: dfx = dfx[pd.to_numeric(dfx['difficulty'], errors='coerce') <= 2]
-    if ask['light']: dfx = dfx[~dfx['fried']]
+    if ask['light'] or ask['lowcal']: dfx = dfx[~dfx['fried']]
+    if ask['mild']: dfx = dfx[~dfx['spicy']]
+    if ask['veg']: dfx = dfx[dfx['veggie']]
+    if ask['lowcal']: dfx = dfx[dfx['lowcal']]
     _h2 = [h for h in have if h not in ask['exclude']]
     have = _h2 or have                       # 不要的食材不算「你想用掉的」
 
