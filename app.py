@@ -301,6 +301,14 @@ def render_menu(p, title, kk):
         st.markdown(f'<div class="ttl"><span>{title}</span></div>', unsafe_allow_html=True)
         st.markdown(row_chips(f'用到你的 {len(p["used"])} 樣', p['used'], 'have'), unsafe_allow_html=True)
         st.markdown(row_chips('需另外採買', p['buy'], 'need') if p['buy'] else row_chips('需另外採買', ['不用買東西'], 'have'), unsafe_allow_html=True)
+        _need = [s_[0] for s_ in MEAL_FORMATS.get(fmt_sel, [])]
+        for s_ in [d_['slot'] for d_ in p['dishes']]:
+            if s_ in _need: _need.remove(s_)
+        if _need:        # 有位置湊不出菜:老實說,不要讓「三菜一湯」的標題看起來像有湯
+            st.markdown(f'<div class="note">{fmt_sel}要有 {len(p["dishes"]) + len(_need)} 道,這份只配出 {len(p["dishes"])} 道:'
+                        f'用你現有的食材,配不出「{"、".join(_need)}」。'
+                        + ('湯需要的食材你目前沒有,可以多輸入幾樣食材,或到「篩選設定」調高最多需採買幾樣再試。' if '湯' in _need else '可以多輸入幾樣食材,或調高最多需採買幾樣再試。')
+                        + '</div>', unsafe_allow_html=True)
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
             n_b = len(d['missing']) + len(d.get('qty_short') or [])
@@ -391,7 +399,7 @@ with tab_find:
                 st.markdown(row_chips('我的理解', _bits or ['沒有抓到可用的條件'], 'have' if _bits else 'need') , unsafe_allow_html=True)
                 if ask['ignored']: st.caption("看不懂或沒用到:" + "、".join(ask['ignored']) + "(系統目前處理不了這些說法,沒有套用)")
                 st.caption(f"解析方式:{ask['source']}" + (f"(AI 暫時不能用,已改用規則:{ask['error']})" if ask.get('error') else '')
-                           + "。規則只認得常見說法;AI 解析的結果也會再用規則檢查。")
+                           )
             c1, c2, c3 = st.columns([1, 2, 2])
             people = int(c1.number_input("幾個人吃", 1, 12, 2, key='people', help="份量會依人數換算;配一餐會依人數建議幾菜幾湯"))
             diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
