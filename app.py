@@ -153,6 +153,8 @@ div[data-baseweb="input"] input { font-size:1.08rem; padding-top:.7rem; padding-
 .stButton > button[kind="primary"] { background:var(--moss); border-color:var(--moss); color:#fff; min-height:3rem; font-size:1.05rem; }
 .stButton > button[kind="tertiary"] { background:none; border:none; border-radius:8px; color:#6d6a55; font-weight:600; text-decoration:underline; text-underline-offset:3px; padding:.2rem .3rem; min-height:0; }
 .stButton > button[kind="tertiary"]:hover { transform:none; color:#4f4b33; }
+.flabel { font-size:.9rem; font-weight:700; opacity:.7; margin:.9rem 0 .25rem; }
+.flabel:first-child { margin-top:.2rem; }
 /* 關於頁 */
 .bars { margin:.4rem 0 1.2rem; }
 .bar { display:grid; grid-template-columns:minmax(8rem,14rem) 1fr 4.2rem; align-items:center; gap:.7rem; margin:.4rem 0; font-size:.92rem; }
@@ -536,20 +538,31 @@ with tab_find:
                                 label_visibility='collapsed', key='mode') or '單道菜'
 
     with st.expander("進階篩選"):
-        c1, c2 = st.columns(2)
-        miss_n = c1.slider("最多需採買幾樣主食材(可替代、可省略的不算)", 0, 4, 2)
-        top_n = c2.slider("最多顯示幾道菜", 5, 50, 20)
-        cat_keys = st.multiselect("料理類型(不選 = 全部)", list(CAT_NAME), format_func=lambda k: CAT_NAME[k])
-        must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have, default=[x for x in ask['must_use'] if x in have])
-        pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
-        strict = st.checkbox("只推薦「調味料我都有」的食譜", value=False)
-        only_ready = st.checkbox("只顯示現有食材可完成的", value=False, help="包含食材都齊全的,以及用替代或省略就能煮的菜")
-        sort_by = st.selectbox("排序方式", ['推薦(預設)', '最容易上手(難度低)'] if only_ready else ['推薦(預設)', '最少需要採買', '最容易上手(難度低)'])
+        _lab = lambda t: st.markdown(f'<div class="flabel">{t}</div>', unsafe_allow_html=True)
+        _lab("最多可以另外買幾樣食材")
+        miss_n = st.segmented_control("最多買幾樣", [0, 1, 2, 3, 4], default=2, selection_mode='single', key='miss_n',
+                                      format_func=lambda n: f"{n} 樣", label_visibility='collapsed',
+                                      help="只算主食材;可替代、可省略的不算")
+        miss_n = 2 if miss_n is None else miss_n
+        only_ready = st.toggle("只顯示現有食材就能做的", value=False, help="包含食材齊全,以及用替代或省略就能煮的菜")
+        strict = st.toggle("只推薦調味料我都有的", value=False)
+        _lab("排序")
+        _sorts = ['推薦(預設)', '最容易上手(難度低)'] if only_ready else ['推薦(預設)', '最少需要採買', '最容易上手(難度低)']
+        sort_by = st.segmented_control("排序", _sorts, default='推薦(預設)', selection_mode='single', key='sort_by',
+                                       format_func=lambda s_: {'推薦(預設)': '推薦', '最少需要採買': '少買東西', '最容易上手(難度低)': '最簡單'}[s_],
+                                       label_visibility='collapsed') or '推薦(預設)'
+        _lab("料理類型(不選 = 全部)")
+        cat_keys = st.pills("料理類型", list(CAT_NAME), selection_mode='multi', format_func=lambda k: CAT_NAME[k], key='cats', label_visibility='collapsed') or []
+        _lab("想先用掉哪些食材(選填)")
+        must = st.pills("想先用掉", have, selection_mode='multi', key='must_pills', label_visibility='collapsed',
+                        default=[x for x in ask['must_use'] if x in have]) or []
+        with st.popover("家裡的調味料", help="沒勾選的會標示為缺料", use_container_width=True):
+            pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
+        top_n = 20
         use_sub = True
         if st.query_params.get("demo") == "1":      # 展示用:網址後面加 ?demo=1 才會出現,可以關掉替代功能做對比
             use_sub = st.checkbox("【展示用】開啟缺料變通", value=True)
 
-    # ---------- 結果 ----------
     # ---------- 今天怎麼吃(配餐用):幾個人、幾菜幾湯 ----------
     fmt_sel, scale = '二菜一湯', people / 2
     if have and mode in ('配一餐', '連續配餐'):
