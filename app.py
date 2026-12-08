@@ -1,7 +1,10 @@
 import hashlib, re, contextlib
+from urllib.parse import quote
 import pandas as pd, streamlit as st
 import recommend as R
-from recommend import GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY
+from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
+                       parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS, ai_menu,
+                       APPLIANCES, needs_appliances, scale_amount_line)
 
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
 
@@ -232,19 +235,24 @@ def card(r, flat=False):
     row = df.loc[r['idx']]
     d = int(r['difficulty']) if pd.notna(r['difficulty']) else 0
     meta = [CAT_NAME.get(r['category'], ''), '難度 ' + '★' * d + '☆' * (5 - d) if d else '',
-            f"整道約 {int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '']
+            f"整道約 {int(r['kcal'])} 大卡" if pd.notna(r['kcal']) else '',
+            '快速簡單' if (d and d <= 2) else '',
+            ('需要' + '、'.join(row['need_app'])) if row['need_app'] else '']
     renamed = bool(r['subs']) and r['name_alt'] != r['name']
     with box():
         _title = r['name_alt'] if renamed else r['name']
         st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
         if renamed:
             st.caption(f"變通版(原食譜:{r['name']})")
-        if r['missing']: badge = f'<span class="pill buy">需採買 {len(r["missing"])} 樣</span>'
+        n_buy = len(r['missing']) + len(r.get('qty_short') or [])
+        if n_buy: badge = f'<span class="pill buy">需採買 {n_buy} 樣</span>'
         elif r['subs'] or r['omits']: badge = '<span class="pill sub">可變通完成</span>'
         else: badge = '<span class="pill ok">食材齊全</span>'
         st.markdown('<div class="badges">' + badge + ''.join(f'<span class="chip meta">{m}</span>' for m in meta if m) + '</div>', unsafe_allow_html=True)
         if r['missing']:
             st.markdown(row_chips('缺少', r['missing'], 'need'), unsafe_allow_html=True)
+        if r.get('qty_short'):
+            st.markdown(row_chips('數量不夠', [f"{q['ing']}(食譜要 {q['need']},你有 {q['have']})" for q in r['qty_short']], 'need'), unsafe_allow_html=True)
         for s_ in r['subs']:
             st.markdown(f'<div class="swap">缺 <b>{s_["need"]}</b><span class="arr">→</span>改用你有的 <b>{s_["alt"]}</b>'
                         f'<span class="lbl"> 相似度:{s_["level"]}</span><div class="why">{s_["note"]}</div></div>', unsafe_allow_html=True)
@@ -266,10 +274,14 @@ def card(r, flat=False):
             st.caption("需要補的調味料:" + "、".join(r['missing_pantry']))
         with (contextlib.nullcontext() if flat else st.expander("查看用量與步驟")):
             if flat: st.divider()
-            st.markdown("**用量**")
-            st.markdown("\n".join(f"- {a}" for a in row['amounts_tw']))
+            _p = int(st.session_state.get('people', 2)); _k = _p / 2
+            st.markdown("**用量**" + (f"(換算成 {_p} 人份)" if _p != 2 else ""))
+            st.markdown("\n".join(f"- {scale_amount_line(a_, _k)}" for a_ in row['amounts_tw']))
+            if _p != 2:
+                st.caption("資料沒有標示幾人份,這裡假設原食譜約 2 人份來換算,調味料不一定成正比,僅供參考。")
             st.markdown("**步驟**")
             st.markdown(render_steps(row['steps_tw']))
+            st.markdown(f"[▶ 搜尋這道菜的影片](https://www.youtube.com/results?search_query={quote(str(row['name_tw']) + ' 做法')})")
 
 
 def stat(n, label, kind=''):
@@ -290,8 +302,9 @@ def render_menu(p, title, kk):
         st.markdown(row_chips('需另外採買', p['buy'], 'need') if p['buy'] else row_chips('需另外採買', ['不用買東西'], 'have'), unsafe_allow_html=True)
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
-            tier = '需採買 ' + str(len(d['missing'])) + ' 樣' if d['missing'] else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
-            cls = 'buy' if d['missing'] else ('sub' if (d['subs'] or d['omits']) else 'ok')
+            n_b = len(d['missing']) + len(d.get('qty_short') or [])
+            tier = '需採買 ' + str(n_b) + ' 樣' if n_b else ('可變通完成' if (d['subs'] or d['omits']) else '食材齊全')
+            cls = 'buy' if n_b else ('sub' if (d['subs'] or d['omits']) else 'ok')
             chosen = st.session_state.get(skey) == i
             st.button(f"{d['slot']}　**{d['name_alt'] if d['subs'] else d['name']}**", key=f"tile{'sel' if chosen else ''}_{kk}_{i}_{skey}",
                       use_container_width=True, on_click=_pick, args=(skey, i))
@@ -312,6 +325,7 @@ def grid(items, n, render):
 R.refresh()
 SIG = data_sig()
 df = load(SIG)
+df = df.assign(need_app=df.apply(needs_appliances, axis=1))      # 每道食譜需要的特殊電器
 if 'seen_photos' not in st.session_state:
     st.session_state.seen_photos = set()
 if 'ing' not in st.session_state and st.query_params.get('have'):      # 從分享連結進來:帶入食材
@@ -322,7 +336,8 @@ tab_find, tab_about = st.tabs(["找食譜", "它怎麼運作"])
 
 with tab_find:
     # ---------- 輸入食材 ----------
-    text = st.text_input("輸入食材", key='ing', placeholder="例如:雞蛋 番茄 洋蔥(用空格或頓號分隔)")
+    text = st.text_input("輸入食材", key='ing', placeholder="例如:雞蛋 番茄 洋蔥(用空格或頓號分隔)。數量選填,例如:青椒 1個 豬肉 300g",
+                         help="有寫數量的食材,系統會檢查食譜需要的量夠不夠(例如青椒釀要 8 個青椒,你只有 1 個就會提醒)。沒寫數量的視為夠用。")
 
     with st.expander("用照片辨識食材"):
         own_key = st.text_input("使用自己的 Gemini 金鑰(選填,填了就不受次數限制)", type="password")
@@ -342,12 +357,30 @@ with tab_find:
                 except Exception as e:
                     st.error(f"圖片辨識失敗:{e}")
 
-    have = normalize(text)
+    clean_text, qty = parse_have_qty(text)
+    have = normalize(clean_text)
+    def _q(h):
+        d = qty.get(R.SAME.get(h, h))
+        return f"{h} × {fmt_qty(d)}" if d else h
     if have:
-        st.markdown(row_chips('已辨識食材', have, 'have'), unsafe_allow_html=True)
-        st.query_params['have'] = ' '.join(have)          # 網址跟著更新,複製網址列就能分享這組食材
+        st.markdown(row_chips('已辨識食材', [_q(h) for h in have], 'have'), unsafe_allow_html=True)
+        st.query_params['have'] = ' '.join(h + (' ' + fmt_qty(qty[R.SAME.get(h, h)]).replace(' 個', '個').replace(' g', 'g').replace('、', ' ') if qty.get(R.SAME.get(h, h)) else '') for h in have)          # 網址跟著更新,複製網址列就能分享這組食材
     elif 'have' in st.query_params and not text:
         del st.query_params['have']
+
+    # ---------- 你的條件:幾個人吃、飲食限制、有哪些廚房電器 ----------
+    people, diet, app_have = 2, [], list(APPLIANCES)
+    if have:
+        with st.container(border=True):
+            st.markdown('<div class="ttl"><span>你的條件</span></div>', unsafe_allow_html=True)
+            c1, c2, c3 = st.columns([1, 2, 2])
+            people = int(c1.number_input("幾個人吃", 1, 12, 2, key='people', help="份量會依人數換算;配一餐會依人數建議幾菜幾湯"))
+            diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
+            app_have = c3.multiselect("家裡有哪些廚房電器", list(APPLIANCES), default=list(APPLIANCES), key='appl',
+                                      help="沒有的請取消勾選,需要它的食譜就不會推薦。瓦斯爐、平底鍋、炒鍋視為每個家都有。")
+    excl = sorted({x for d_ in diet for x in DIET[d_]})
+    dfx = diet_filter(df, diet)
+    dfx = dfx[dfx['need_app'].map(lambda s_: set(s_) <= set(app_have))]
 
     # ---------- 篩選設定 ----------
     with st.expander("篩選設定"):
@@ -356,9 +389,6 @@ with tab_find:
         top_n = c2.slider("最多顯示幾道菜", 5, 50, 20)
         cat_keys = st.multiselect("料理類型(不選 = 全部)", list(CAT_NAME), format_func=lambda k: CAT_NAME[k])
         must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have) if have else []
-        diet = st.multiselect("飲食限制(選填)", list(DIET), help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
-        excl = sorted({x for d_ in diet for x in DIET[d_]})
-        dfx = diet_filter(df, diet)
         pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
         strict = st.checkbox("只推薦「調味料我都有」的食譜", value=False)
         only_ready = st.checkbox("只顯示現有食材可完成的", value=False, help="包含食材都齊全的,以及用替代或省略就能煮的菜")
@@ -374,13 +404,42 @@ with tab_find:
         mode = st.segmented_control("看法", ['單道菜', '配一餐', '連續配餐'], default='單道菜', selection_mode='single',
                                     label_visibility='collapsed', key='mode',
                                     help="配一餐:主菜+蔬菜+湯。連續配餐:連續配好幾餐,並列出要採買的食材。") or '單道菜'
-    _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must)
+    # ---------- 今天怎麼吃(配餐用):幾個人、幾菜幾湯 ----------
+    fmt_sel, note, scale, chef_clicked = '二菜一湯', '', people / 2, False
+    if have and mode in ('配一餐', '連續配餐'):
+        with st.container(border=True):
+            st.markdown('<div class="ttl"><span>今天怎麼吃</span></div>', unsafe_allow_html=True)
+            opt = st.segmented_control("菜單形式", ['依人數建議'] + list(MEAL_FORMATS), default='依人數建議', selection_mode='single', key='fmt')
+            fmt_sel = suggest_format(people) if opt in (None, '依人數建議') else opt
+            note = st.text_input("想吃什麼、不想吃什麼(選填,給 AI 主廚參考)", key='note', placeholder="例如:小孩也要吃、不要太辣、想吃清爽一點")
+            st.caption(f"{people} 人 → {fmt_sel}。食譜資料沒有標示幾人份,這裡假設一道食譜約 2 人份(是估計),用量與食材夠不夠都依人數比例換算。")
+            chef_clicked = st.button("請 AI 主廚依這些條件設計一桌菜(實驗功能)", key='chef_btn')
+    _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must,
+                fmt=fmt_sel, qty=qty, scale=scale)
+    if have and mode in ('配一餐', '連續配餐'):
+        sig = (tuple(have), people, fmt_sel, note, str(sorted(qty.items())), tuple(diet))
+        if chef_clicked:
+            with st.spinner("AI 主廚正在想菜單…"):
+                try:
+                    _ps = plan_meal(dfx, have, n_plans=1, **_mkw)
+                    refs = [dict(name=d_['name'], ing=list(df.loc[d_['idx'], 'ing_main'])) for d_ in (_ps[0]['dishes'] if _ps else [])]
+                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, note, excl, pantry, refs, api_key=own_key or None), None)
+                except Exception as e:
+                    st.session_state['chef_out'] = (sig, None, str(e))
+        _co = st.session_state.get('chef_out')
+        if _co and _co[0] == sig:
+            with st.container(border=True):
+                st.markdown('<div class="ttl"><span>AI 主廚的菜單</span></div>', unsafe_allow_html=True)
+                if _co[2]: st.error(f"AI 主廚暫時沒有回應:{_co[2]}")
+                else:
+                    st.markdown(_co[1])
+                    st.caption("以上由 Gemini 依你的食材、人數和資料庫裡最接近的食譜生成,不是資料庫裡的食譜,做法與份量沒有經過驗證,請當成參考。")
     if have and mode == '配一餐':
         plans = plan_meal(dfx, have, **_mkw)
         if not plans:
             st.markdown(f'<div class="empty">{NOTFOUND_ART}<p>湊不出一餐<br>試著多輸入幾樣食材,或放寬篩選設定(例如取消「只顯示現有食材可完成的」、提高可採買的樣數)</p></div>', unsafe_allow_html=True)
         else:
-            st.markdown('<div class="note">三道菜合起來用到最多你有的食材、要另外買的最少;三套菜單的主菜不重複。點一道菜看做法。</div>', unsafe_allow_html=True)
+            st.markdown('<div class="note">這桌菜合起來用到最多你有的食材、要另外買的最少;三套菜單的主菜不重複。點一道菜看做法。</div>', unsafe_allow_html=True)
             grid(list(enumerate(plans, 1)), 3, lambda kp: render_menu(kp[1], f"菜單 {kp[0]}", kp[0]))
     elif have and mode == '連續配餐':
         n_meals = st.slider("要配幾餐", 2, 5, 3)
@@ -402,7 +461,7 @@ with tab_find:
                 if len(wk['meals']) < n_meals:
                     st.caption(f"你的食材只夠排 {len(wk['meals'])} 餐")
             grid(list(enumerate(wk['meals'], 1)), 2, lambda kp: render_menu(kp[1], f"第 {kp[0]} 餐", f"w{kp[0]}"))
-        st.markdown('<div class="note">每一餐用掉的食材就從清單扣掉,下一餐用剩下的接著配;一餐不會把食材一次用光。這裡假設每樣食材你只有一份。</div>', unsafe_allow_html=True)
+        st.markdown('<div class="note">每一餐用掉的食材就從清單扣掉,下一餐用剩下的接著配;一餐不會把食材一次用光。這裡假設每樣食材你只有一份(輸入過數量的食材,只檢查單道菜夠不夠,不會跨餐扣除)。</div>', unsafe_allow_html=True)
     elif not have:
         st.markdown(f'<div class="empty">{EMPTY_ART}<p>先輸入食材,或點一下範例</p></div>', unsafe_allow_html=True)
         for col, (label, val) in zip(st.columns(len(EXAMPLES)), EXAMPLES):
@@ -414,7 +473,7 @@ with tab_find:
                     '</div>', unsafe_allow_html=True)
     else:
         res = recommend(dfx, have, max_missing=miss_n, top_n=200 if (only_ready or sort_by != '推薦(預設)') else top_n, pantry=pantry, strict_pantry=strict,
-                        must_use=must, categories=cat_keys or None, use_sub=use_sub, exclude=excl)
+                        must_use=must, categories=cat_keys or None, use_sub=use_sub, exclude=excl, qty=qty, scale=people / 2)
         if not res.empty and (only_ready or sort_by != '推薦(預設)'):
             total = res.attrs.get('total')
             if only_ready: res = res[res['n_unsolved'] == 0]
@@ -439,18 +498,18 @@ with tab_about:
     st.markdown('<div class="aboutgrid">'
                 '<div class="card2"><h4>1. 認得食材</h4>輸入或照片(Gemini 辨識)轉成標準食材名稱,台灣用語、別名、醬料都會處理。</div>'
                 '<div class="card2"><h4>2. 排序與缺料變通</h4>依用到幾樣食材、缺幾樣來排序;缺料時用替代表與資料推算(人工審過)找出可換的食材,或判斷可省略,並說明味道與烹煮差異。</div>'
-                '<div class="card2"><h4>3. 配成一餐</h4>主菜、蔬菜、湯一起挑,讓三道菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。</div>'
+                '<div class="card2"><h4>3. 配成一餐</h4>依人數與幾菜幾湯(一菜一湯到五菜一湯)一起挑,讓整桌菜合起來用掉最多你有的食材、要買的最少;也能連續配好幾餐。先問幾個人吃、飲食限制、家裡有哪些廚房電器,份量依人數換算;輸入食材數量時,會檢查食譜需要的量夠不夠;還可以請 AI 主廚依食材與人數設計一桌菜。</div>'
                 '<div class="card2"><h4>4. 飲食限制</h4>可排除豬、牛、羊、雞鴨、海鮮,或蛋奶素;連用量文字裡的火腿腸、蠔油、高湯都會檢查。</div>'
                 '</div>', unsafe_allow_html=True)
     st.markdown("#### 實驗結果")
     st.caption("24 組情境(20 組隨機、4 組自訂),看推薦前 10 道,指標與規則由我們自己設計,樣本不大,只代表初步結果。")
     st.markdown("**缺料變通有沒有用:前 10 道裡不用買東西的道數**")
-    st.markdown('<div class="bars">' + bar("關鍵字比對(基準)", 2.42, 5, "2.42") + bar("現行排序", 3.62, 5, "3.62")
-                + bar("加上缺料變通", 4.17, 5, "4.17", "hi") + '</div>', unsafe_allow_html=True)
+    st.markdown('<div class="bars">' + bar("關鍵字比對(基準)", 2.62, 5, "2.62") + bar("現行排序", 3.79, 5, "3.79")
+                + bar("加上缺料變通", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
     st.markdown("**逐項拆解:替代與省略要合用才有效**")
-    st.markdown('<div class="bars">' + bar("完全不變通", 3.62, 5, "3.62") + bar("只加「可省略」", 3.50, 5, "3.50", "lo")
-                + bar("只加「手寫替代」", 3.50, 5, "3.50", "lo") + bar("替代 + 省略", 4.04, 5, "4.04", "hi")
-                + bar("再加資料推算替代", 4.17, 5, "4.17", "hi") + '</div>', unsafe_allow_html=True)
+    st.markdown('<div class="bars">' + bar("完全不變通", 3.79, 5, "3.79") + bar("只加「可省略」", 3.58, 5, "3.58", "lo")
+                + bar("只加「手寫替代」", 3.25, 5, "3.25", "lo") + bar("替代 + 省略", 4.17, 5, "4.17", "hi")
+                + bar("再加資料推算替代", 4.21, 5, "4.21", "hi") + '</div>', unsafe_allow_html=True)
     st.markdown("**照片辨識:自己訓練的 YOLO vs 網站使用的 Gemini(44 張真實冰箱照片、26 個食材答案)**")
     st.markdown('<div class="bars">' + bar("YOLO 抓到的比例", 0.15, 1, "15%", "lo") + bar("Gemini 抓到的比例", 0.50, 1, "50%", "hi")
                 + bar("YOLO 抓到的正確率", 0.06, 1, "6%", "lo") + bar("Gemini 抓到的正確率", 0.21, 1, "21%") + '</div>', unsafe_allow_html=True)
@@ -458,6 +517,8 @@ with tab_about:
     st.markdown("- 替代表由 AI 起草、部分經人工審查;烹煮時間為一般參考,不是每道菜的實測。\n"
                 "- 照片辨識會把醬料、罐頭一併列出,正確率偏低;辨識後請自己確認食材。\n"
                 "- 配一餐在食材少於 3 樣時效果有限。\n"
+                "- 食譜資料沒有標示幾人份,人數換算是估計(假設一道約 2 人份);AI 主廚的菜單由 Gemini 生成,沒有經過驗證。\n"
+                "- 廚房電器是依食譜文字裡的關鍵字判斷(烤箱、氣炸鍋、微波爐、壓力鍋、蒸籠、果汁機);「烤箱或氣炸鍋都可以」這類二選一的食譜,沒有的那一種也會被排除。\n"
                 "- 食譜資料多來自大陸食譜,已修正部分用語,仍可能有不順之處。")
 
 st.divider()

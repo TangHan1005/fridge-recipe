@@ -86,6 +86,116 @@ def normalize(text):
     return sorted(set(found))
 
 
+# ---------- 用量:使用者可以輸入「青椒 1個」,系統比對食譜需要的量 ----------
+_UNITS = r'個|顆|根|條|片|塊|瓣|把|隻|粒|g|公克|克|kg|公斤'
+_CN = {'半': 0.5, '一': 1, '兩': 2, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10}
+def _num(x):
+    return float(x) if re.fullmatch(r'\d+(?:\.\d+)?', x) else _CN.get(x)
+def _unit_kind(u):
+    return 'g' if u in ('g', '克', '公克', 'kg', '公斤') else 'count'
+def _to_amount(n, u):
+    return n * 1000 if u in ('kg', '公斤') else n
+
+
+def parse_have_qty(text):
+    """從輸入文字拆出食材名稱與數量。回傳 (只剩名稱的文字, {標準食材名: {'count': 個數, 'g': 公克}})
+    支援:青椒 1個、青椒1、青椒x2、豬肉 300g;沒寫數量的食材不檢查用量。"""
+    text = unicodedata.normalize('NFKC', text or '')
+    toks = [t for t in re.split(r'[、,;\s]+', text) if t]
+    names, qty_raw = [], []                    # qty_raw: (名稱, 數字, 單位)
+    num_pat = re.compile(r'^[x×*]?(\d+(?:\.\d+)?)(' + _UNITS + r')?$')
+    glued = re.compile(r'^(.*?[^\d.x×*])[x×*]?(\d+(?:\.\d+)?)(' + _UNITS + r')?$')
+    for t in toks:
+        m = num_pat.match(t)
+        if m and names:
+            qty_raw.append((names[-1], float(m.group(1)), m.group(2))); continue
+        g = glued.match(t)
+        if g and not re.search(r'\d', g.group(1)):
+            names.append(g.group(1)); qty_raw.append((g.group(1), float(g.group(2)), g.group(3))); continue
+        names.append(t)
+    qty = {}
+    for name, n, u in qty_raw:
+        found = normalize(name)
+        if len(found) != 1: continue
+        c = SAME.get(found[0], found[0])
+        kind = _unit_kind(u) if u else 'count'
+        d = qty.setdefault(c, {})
+        d[kind] = d.get(kind, 0) + _to_amount(n, u)
+    return ' '.join(names), qty
+
+
+def fmt_qty(d):
+    parts = []
+    if d.get('count'): parts.append(('%g' % d['count']) + ' 個')
+    if d.get('g'): parts.append(('%g' % d['g']) + ' g')
+    return '、'.join(parts)
+
+
+def recipe_need(r, c):
+    """食譜用量欄裡,食材 c 需要多少。回傳 {'count':…, 'g':…, 'text': 原文} 或 None"""
+    terms = _title_terms(c) | {c}
+    for line in (r.get('amounts_tw') or []):
+        line = str(line)
+        if not any(t in line for t in terms): continue
+        need = {}
+        for m in re.finditer(r'(\d+(?:\.\d+)?|[半一兩二三四五六七八九十])\s*(' + _UNITS + r')', line):
+            n = _num(m.group(1)); u = m.group(2)
+            if n is None: continue
+            k = _unit_kind(u)
+            need.setdefault(k, _to_amount(n, u))        # 同一種單位只取第一個
+        if need:
+            need['text'] = line
+            return need
+    return None
+
+
+def qty_check(r, hit_c, qty, scale=1.0):
+    """你輸入了數量的食材,食譜要的量(乘上人數倍數)超過你有的,就列出來"""
+    out = []
+    for c in sorted(hit_c):
+        q = qty.get(c)
+        if not q: continue
+        need = recipe_need(r, c)
+        if not need: continue
+        for kind, unit in (('count', '個'), ('g', 'g')):
+            if q.get(kind) and need.get(kind) and need[kind] * scale > q[kind] + 1e-9:
+                out.append(dict(ing=c, need='%g %s' % (need[kind] * scale, unit), have='%g %s' % (q[kind], unit)))
+                break
+    return out
+
+
+# ---------- 廚房電器:食譜需要的特殊電器(瓦斯爐、平底鍋、炒鍋視為每個家都有) ----------
+APPLIANCES = {'烤箱': ['烤箱'], '氣炸鍋': ['氣炸鍋', '氣炸'], '微波爐': ['微波爐', '微波'], '壓力鍋': ['高壓鍋', '壓力鍋'],
+              '蒸籠/蒸鍋': ['蒸籠', '蒸鍋'], '果汁機/調理機': ['攪拌機', '料理機', '果汁機', '破壁機', '調理機', '食物處理機']}
+
+
+def needs_appliances(r):
+    """這道食譜(名稱、用量、步驟)提到哪些特殊電器"""
+    t = str(r['name_tw']) + ' '.join(map(str, r['amounts_tw'])) + ' '.join(map(str, r['steps_tw']))
+    return sorted(k for k, ws in APPLIANCES.items() if any(w in t for w in ws))
+
+
+# ---------- 份量換算:把用量文字裡「數字+單位」依人數倍數換算(假設原食譜約 2 人份,是估計) ----------
+_SU = r'個|顆|根|條|片|塊|瓣|把|隻|粒|張|包|盒|罐|段|枝|朵|克|公克|g|kg|公斤|ml|毫升|大匙|小匙|茶匙|湯匙|匙|杯|碗|勺'
+_SCALE_PAT = re.compile(r'(\d+/\d+|\d+(?:\.\d+)?)(\s*[-~～至到]\s*(\d+/\d+|\d+(?:\.\d+)?))?(\s*(?:' + _SU + r'))')
+
+
+def _fmt_num(v):
+    if v >= 10: return str(int(round(v)))
+    h = round(v * 2) / 2
+    return ('%g' % h) if h > 0 else '少許'
+
+
+def scale_amount_line(line, k):
+    if abs(k - 1) < 1e-9: return line
+    def val(x): a, _, b = x.partition('/'); return float(a) / float(b) if b else float(a)
+    def f(m):
+        a = _fmt_num(val(m.group(1)) * k)
+        if m.group(3): a += '-' + _fmt_num(val(m.group(3)) * k)
+        return '少許' if a == '少許' else a + m.group(4)
+    return _SCALE_PAT.sub(f, str(line))
+
+
 # 使用者可以選擇「不想看到」的食譜類型(用食材關鍵字比對菜名與食材,關鍵字為簡體)
 HIDE_TAGS = {
     '特殊肉類(兔、牛蛙、田螺、乳鴿、鱔魚、海參)': ['兔', '牛蛙', '田鸡', '田螺', '鸽', '鳝', '海参'],
@@ -139,7 +249,7 @@ def _rename(name, subs):
 
 
 def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=False,
-              must_use=None, diversity=True, max_same=3, hide=None, categories=None, use_sub=True, exclude=None):
+              must_use=None, diversity=True, max_same=3, hide=None, categories=None, use_sub=True, exclude=None, qty=None, scale=1.0):
     """have: 使用者有的主食材(標準名稱清單)
        pantry: 使用者家裡有的調味料(None = 全部都有)
        strict_pantry: True 時,缺任何調味料的食譜直接排除
@@ -147,7 +257,9 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
        diversity: True 時,避免一堆差不多的食譜擠在前面,並讓每種食材都有機會出現
        max_same: 「主食材完全相同」的食譜,最多先排幾道(例如一堆只用雞蛋的食譜)
        hide: 要隱藏的食譜類型(HIDE_TAGS 的名稱清單)
-       categories: 只看這些料理類型(例如 ['soup', 'meat_dish'])"""
+       categories: 只看這些料理類型(例如 ['soup', 'meat_dish'])
+       qty: 食材數量 {食材: {'count':個數, 'g':公克}},食譜要的量(乘 scale)超過就算「量不夠」
+       scale: 人數倍數(假設食譜約 2 人份,4 人 = 2 倍)"""
     refresh()
     have = list(have)
     have_c, must_c, excl_c = _c(have), _c(must_use or []), _c(exclude or [])
@@ -187,7 +299,8 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
                 if m in OMIT and not any(t in t0 for t in _title_terms(m)):
                     omits.append(dict(need=m, note=OMIT[m])); w += 0.5
         solved = {s['need'] for s in subs} | {o['need'] for o in omits}
-        if len(miss_c) - len(solved) > max_missing: continue                 # 只有「需採買」的才算缺料;可替代、可省略的不算
+        short = qty_check(r, hit_c, qty, scale) if qty else []              # 你有這樣食材,但數量不夠
+        if len(miss_c) - len(solved) + len(short) > max_missing: continue    # 只有「需採買」的才算缺料;可替代、可省略的不算;量不夠也要補買
         miss_p = set(r['ing_pantry']) - pantry
         psubs = []                                                           # 缺調味料時的變通:用家裡有的調味料替代,或直接省略
         if use_sub:
@@ -199,6 +312,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
         miss_p = miss_p - {x['need'] for x in psubs}
         if strict_pantry and miss_p: continue
         miss_m = minor - set(have)                                           # 副食材:缺了不影響篩選,只提醒
+        w -= 0.5 * len(short)                  # 量不夠的食材只算一半
         cov = (len(hit_c) + w) / len(main_c)  # 這道菜的食材,你有幾成(替代品依相似度打折)
         use = min(1.0, (len(hit_c) + w) / len(have_c))        # 你輸入的食材,這道菜用到幾成
         score = 2 * cov * use / (cov + use)   # 兩者都高才高(調和平均)
@@ -209,7 +323,7 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
                           difficulty=r['difficulty'], kcal=r['kcal'],
                           have=sorted(h for h in have if SAME.get(h, h) in hit_c),
                           missing=sorted(x for x in orig if SAME.get(x, x) in miss_c and SAME.get(x, x) not in solved),
-                          subs=subs, omits=omits, name_alt=name_alt, n_unsolved=len(miss_c) - len(solved),
+                          subs=subs, omits=omits, name_alt=name_alt, n_unsolved=len(miss_c) - len(solved) + len(short), qty_short=short,
                           missing_pantry=sorted(miss_p), pantry_subs=psubs, missing_minor=sorted(miss_m),
                           n_miss=len(miss_c), n_hit=len(hit_c), n_miss_p=len(miss_p), n_minor=len(miss_m),
                           score=round(score, 3), _main=main_c, _hit=hit_c, _key=frozenset(main_c)))
@@ -241,46 +355,83 @@ def recommend(df, have, max_missing=2, top_n=20, pantry=None, strict_pantry=Fals
 
 
 MEAL_SLOTS = [('主菜', ['meat_dish', 'aquatic']), ('蔬菜', ['vegetable_dish']), ('湯', ['soup'])]
+_MAIN, _SIDE, _VEG, _SOUP = ['meat_dish', 'aquatic'], ['meat_dish', 'aquatic', 'vegetable_dish'], ['vegetable_dish'], ['soup']
+# 幾菜幾湯:每個位置 (名稱, 料理類型)。「二菜一湯」就是原本的 主菜+蔬菜+湯
+MEAL_FORMATS = {
+    '一菜一湯': [('主菜', _MAIN), ('湯', _SOUP)],
+    '二菜一湯': MEAL_SLOTS,
+    '三菜一湯': [('主菜', _MAIN), ('副菜', _SIDE), ('蔬菜', _VEG), ('湯', _SOUP)],
+    '四菜一湯': [('主菜', _MAIN), ('副菜', _SIDE), ('蔬菜', _VEG), ('蔬菜', _VEG), ('湯', _SOUP)],
+    '五菜一湯': [('主菜', _MAIN), ('主菜', _MAIN), ('副菜', _SIDE), ('蔬菜', _VEG), ('蔬菜', _VEG), ('湯', _SOUP)],
+}
 
 
-def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True, max_missing=2, strict_pantry=False, must_use=None, skip=None, cap=None):
-    """配一餐:主菜 + 蔬菜 + 湯。目標是「用掉最多你有的食材、要另外買的最少」。
-    每個位置先挑出可做的候選,再把所有組合的分數算出來(用到的食材越多越好,要採買的越少越好)。
+def suggest_format(people):
+    """依人數建議幾菜幾湯(家常習慣:大約人數加一道菜,再一碗湯)"""
+    return '一菜一湯' if people <= 1 else '二菜一湯' if people <= 2 else '三菜一湯' if people <= 4 else '四菜一湯' if people <= 6 else '五菜一湯'
+
+
+def plan_meal(df, have, n_plans=3, per_slot=18, pantry=None, hide=None, exclude=None, use_sub=True, max_missing=2, strict_pantry=False, must_use=None, skip=None, cap=None, fmt='二菜一湯', qty=None, scale=1.0):
+    """配一餐:依 fmt(幾菜幾湯)配出主菜、副菜、蔬菜、湯。目標是「用掉最多你有的食材、要另外買的最少」。
+    每個位置先挑出可做的候選,再把組合的分數算出來(用到的食材越多越好,要採買的越少越好)。
+    組合少時全部試過;位置多時用 beam search(每加一道只留分數最高的一批)。
     回傳 [dict(dishes=[(位置, 食譜列)...], used=[...], buy=[...], score=...)],組合之間主菜不重複。"""
     have_c = _c(have)
     if not have_c: return []
-    pools = []
-    for label, cats in MEAL_SLOTS:
-        d = recommend(df, have, max_missing=max_missing, top_n=per_slot, pantry=pantry, strict_pantry=strict_pantry, hide=hide, categories=cats,
-                      use_sub=use_sub, exclude=exclude, diversity=False)
-        rows = [] if d.empty else [dict(r, slot=label) for r in d.to_dict('records') if r['idx'] not in (skip or ())]
-        pools.append(rows)
+    slots = MEAL_FORMATS.get(fmt, MEAL_SLOTS)
+    ps = per_slot if len(slots) <= 4 else max(8, per_slot - 4 * (len(slots) - 4))
+    pools, cache = [], {}
+    for label, cats in slots:
+        key = tuple(cats)
+        if key not in cache:
+            d = recommend(df, have, max_missing=max_missing, top_n=ps, pantry=pantry, strict_pantry=strict_pantry, hide=hide, categories=cats,
+                          use_sub=use_sub, exclude=exclude, diversity=False, qty=qty, scale=scale)
+            cache[key] = [] if d.empty else [dict(r) for r in d.to_dict('records') if r['idx'] not in (skip or ())]
+        pools.append([dict(r, slot=label) for r in cache[key]])
     if not pools[0]: return []
     import itertools
     def used_of(r): return _c(r['have']) | {_c([s['alt']]).pop() for s in r['subs']}
-    def buy_of(r): return set(r['missing'])
+    def buy_of(r): return set(r['missing']) | {q['ing'] for q in r.get('qty_short', [])}
+    def make(dishes):
+        used = set().union(*(used_of(x) for x in dishes)) & have_c
+        buy = set().union(*(buy_of(x) for x in dishes))
+        u = len(used)
+        score = (min(u, cap) if cap else u) / len(have_c) - 0.12 * len(buy) + 0.15 * (len(dishes) - 1)
+        if cap: score -= 0.15 * max(0, u - cap)       # 連續配餐時,一餐不要把食材一次用光,留一些給後面的餐
+        # 同一樣食材重複出現在多道菜,稍微扣分(讓食材分散到不同道菜)
+        score -= 0.03 * sum(len(used_of(x) & used_of(y)) for x, y in itertools.combinations(dishes, 2))
+        kc = [x['kcal'] for x in dishes if x['kcal'] == x['kcal'] and x['kcal'] is not None]
+        return dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3), kcal=int(sum(kc)), kcal_missing=len(dishes) - len(kc))
+    size = len(pools[0])
+    for p in pools[1:]: size *= (len(p) + 1)
     plans = []
-    options = [p + [None] for p in pools[1:]]      # 蔬菜、湯可以沒有(找不到合適的就空著)
-    for main in pools[0]:
-        for combo in itertools.product(*options):
-            dishes = [main] + [x for x in combo if x]
-            used = set().union(*(used_of(x) for x in dishes)) & have_c
-            buy = set().union(*(buy_of(x) for x in dishes))
-            n_extra = len(dishes) - 1
-            u = len(used)
-            score = (min(u, cap) if cap else u) / len(have_c) - 0.12 * len(buy) + 0.15 * n_extra
-            if cap: score -= 0.15 * max(0, u - cap)       # 連續配餐時,一餐不要把食材一次用光,留一些給後面的餐
-            # 同一樣食材重複出現在多道菜,稍微扣分(讓食材分散到不同道菜)
-            dup = sum(len(used_of(x) & used_of(y)) for x, y in itertools.combinations(dishes, 2))
-            score -= 0.03 * dup
-            kc = [x['kcal'] for x in dishes if x['kcal'] == x['kcal'] and x['kcal'] is not None]
-            plans.append(dict(dishes=dishes, used=sorted(used), buy=sorted(buy), score=round(score, 3), kcal=int(sum(kc)), kcal_missing=len(dishes) - len(kc)))
+    if size <= 150000:                                # 組合不多:全部試過
+        options = [p + [None] for p in pools[1:]]     # 其他位置可以沒有(找不到合適的就空著)
+        for main in pools[0]:
+            for combo in itertools.product(*options):
+                dishes = [main]
+                for x in combo:
+                    if x and all(x['idx'] != y['idx'] for y in dishes): dishes.append(x)
+                plans.append(make(dishes))
+    else:                                             # 組合太多:一個位置一個位置往下配,每步只留分數最高的 60 組
+        beam = [[m] for m in pools[0]]
+        finished = []
+        for pool in pools[1:]:
+            nxt = []
+            for dishes in beam:
+                nxt.append(dishes)
+                for x in pool:
+                    if all(x['idx'] != y['idx'] for y in dishes): nxt.append(dishes + [x])
+            nxt.sort(key=lambda ds: -make(ds)['score'])
+            beam = nxt[:60]
+        plans = [make(ds) for ds in beam]
     if must_use: plans = [p for p in plans if _c(must_use) <= set(p['used'])]     # 指定一定要用到的食材,整餐合起來要用到
     plans.sort(key=lambda p: -p['score'])
-    out, mains = [], set()
+    out, mains, sets = [], set(), set()
     for p in plans:
-        if p['dishes'][0]['idx'] in mains: continue
-        mains.add(p['dishes'][0]['idx']); out.append(p)
+        ids = frozenset(d['idx'] for d in p['dishes'])
+        if p['dishes'][0]['idx'] in mains or ids in sets: continue     # 主菜不重複、同一組菜只出現一次
+        mains.add(p['dishes'][0]['idx']); sets.add(ids); out.append(p)
         if len(out) >= n_plans: break
     return out
 
@@ -342,3 +493,63 @@ def identify_ingredients(img_bytes, media_type="image/jpeg", api_key=None):
                 if '503' in str(e) or '429' in str(e): time.sleep(2 * (i + 1))
                 else: break
     raise err
+
+
+
+def _gemini_models(client):
+    names = [m.name.replace('models/', '') for m in client.models.list()
+             if 'flash' in m.name and 'generateContent' in (m.supported_actions or [])
+             and not any(x in m.name for x in ('image', 'tts', 'live', 'audio', 'embedding'))]
+    names.sort(key=lambda n: ('lite' in n, n))
+    return names[:4]
+
+
+def generate_text(prompt, api_key=None):
+    """呼叫 Gemini 產生文字(金鑰來源同照片辨識)。失敗會丟出例外,由呼叫端顯示。"""
+    import time
+    key = _get_key(api_key)
+    if not key:
+        raise RuntimeError("沒有設定 Gemini 金鑰(請到 Streamlit 的 Secrets 設定 GEMINI_API_KEY,或在照片辨識區填入自己的金鑰)")
+    from google import genai
+    client = genai.Client(api_key=key)
+    err = None
+    for model in _gemini_models(client):
+        for i in range(3):
+            try:
+                return client.models.generate_content(model=model, contents=[prompt]).text
+            except Exception as e:
+                err = e
+                if '503' in str(e) or '429' in str(e): time.sleep(2 * (i + 1))
+                else: break
+    raise err
+
+
+def build_chef_prompt(have, qty, people, fmt, note, exclude, pantry, refs):
+    """AI 主廚的提示詞:冰箱食材(含數量)、人數、幾菜幾湯、飲食限制,再附上資料庫裡最接近的食譜當參考。"""
+    items = '、'.join(h + (('(' + fmt_qty(qty[SAME.get(h, h)]) + ')') if qty.get(SAME.get(h, h)) else '') for h in have)
+    ref_txt = '\n'.join(f"- {r['name']}:主要食材 {'、'.join(r['ing'])}" for r in refs) or '(無)'
+    return f"""你是台灣家庭的料理顧問。請依下面的冰箱食材,設計一桌菜。
+
+【冰箱食材】{items}
+(括號內是實際數量;沒標數量的視為夠用)
+【用餐人數】{people} 人
+【菜單形式】{fmt}
+【家裡有的調味料】{'、'.join(pantry)}
+【飲食限制】{'、'.join(exclude) if exclude else '無'}
+【使用者備註】{note or '無'}
+
+【資料庫裡最接近的現成食譜(可以參考、融合或改良,不用照抄)】
+{ref_txt}
+
+請遵守:
+1. 全部用繁體中文與台灣用語。
+2. 盡量用掉冰箱食材;依人數估算份量,數量不夠要明講,不要假裝夠用。
+3. 冰箱沒有的食材一律列入「需要補買」,不要偷偷加進菜裡。
+4. 每道菜寫:菜名、用到的食材與份量、3 到 5 個步驟、一句話說明為什麼這樣搭配或替換。
+5. 若食材不足以湊滿 {fmt},就盡量湊,並說明少了哪一道、為什麼。
+6. 最後寫「需要補買」清單。
+7. 不要寫開場白或客套話,直接給菜單。"""
+
+
+def ai_menu(have, qty, people, fmt, note='', exclude=None, pantry=None, refs=None, api_key=None):
+    return generate_text(build_chef_prompt(have, qty or {}, people, fmt, note, exclude or [], pantry or DEFAULT_PANTRY, refs or []), api_key)
