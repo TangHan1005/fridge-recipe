@@ -3,8 +3,9 @@ import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
                        parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS, ai_menu,
-                       APPLIANCES, needs_appliances, scale_amount_line)
+                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request)
 
+MAX_FREE_ASK = 10       # 每位訪客最多用網站金鑰讓 AI 解析幾次「一句話條件」,超過改用關鍵字規則
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
 
 CAT_NAME = {'meat_dish': '肉類', 'vegetable_dish': '蔬菜', 'staple': '主食', 'aquatic': '水產',
@@ -248,6 +249,8 @@ def card(r, flat=False):
         elif r['subs'] or r['omits']: badge = '<span class="pill sub">可變通完成</span>'
         else: badge = '<span class="pill ok">食材齊全</span>'
         st.markdown('<div class="badges">' + badge + ''.join(f'<span class="chip meta">{m}</span>' for m in meta if m) + '</div>', unsafe_allow_html=True)
+        _why = explain(r, len(have), qty_given=bool(qty), need_app=row['need_app'], fried=bool(row['fried']))
+        st.caption("為什麼推這道:" + "；".join(_why))
         if r['missing']:
             st.markdown(row_chips('缺少', r['missing'], 'need'), unsafe_allow_html=True)
         if r.get('qty_short'):
@@ -323,7 +326,7 @@ def grid(items, n, render):
 R.refresh()
 SIG = data_sig()
 df = load(SIG)
-df = df.assign(need_app=df.apply(needs_appliances, axis=1))      # 每道食譜需要的特殊電器
+df = df.assign(need_app=df.apply(needs_appliances, axis=1), fried=df.apply(is_fried, axis=1))      # 每道食譜需要的特殊電器
 if 'seen_photos' not in st.session_state:
     st.session_state.seen_photos = set()
 if 'ing' not in st.session_state and st.query_params.get('have'):      # 從分享連結進來:帶入食材
@@ -368,6 +371,7 @@ with tab_find:
 
     # ---------- 你的條件:幾個人吃、飲食限制、有哪些廚房電器 ----------
     people, diet, app_have = 2, [], list(APPLIANCES)
+    ask = dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None); ask_text = ''
     if have:
         with st.container(border=True):
             st.markdown('<div class="ttl"><span>你的條件</span></div>', unsafe_allow_html=True)
@@ -376,9 +380,30 @@ with tab_find:
             diet = c2.multiselect("飲食限制 / 過敏(選填)", list(DIET), key='diet', help="依食譜的食材清單篩選;醬料或高湯裡藏的成分(例如蠔油、肉燥)不一定檢查得到。")
             app_have = c3.multiselect("家裡有哪些廚房電器", list(APPLIANCES), default=list(APPLIANCES), key='appl',
                                       help="沒有的請取消勾選,需要它的食譜就不會推薦。瓦斯爐、平底鍋、炒鍋視為每個家都有。")
-    excl = sorted({x for d_ in diet for x in DIET[d_]})
+            ask_text = st.text_input("今天想怎麼吃(一句話,選填)", key='ask', placeholder="例如:今天很累,想吃快一點、清爽、不要香菜",
+                                     help="系統會把這句話轉成條件(簡單快速、少油炸、一定要用哪個食材、不要哪個食材),再交給推薦去算。解析結果會列在下面,看錯了可以改寫。")
+            if ask_text.strip():
+                _sig = (ask_text.strip(), tuple(have))
+                if st.session_state.get('ask_sig') != _sig:
+                    _n = st.session_state.get('ask_n', 0)
+                    _free_ok = bool(own_key) or _n < MAX_FREE_ASK
+                    st.session_state['ask_res'] = parse_request(ask_text, have, api_key=own_key or None, use_ai=_free_ok)
+                    st.session_state['ask_sig'] = _sig
+                    if st.session_state['ask_res']['source'].startswith('AI') and not own_key: st.session_state['ask_n'] = _n + 1
+                ask = st.session_state['ask_res']
+                _bits = (['快速簡單(難度 1~2)'] if ask['quick'] else []) + (['不油炸'] if ask['light'] else []) \
+                    + [f'一定用 {x}' for x in ask['must_use']] + [f'不要 {x}' for x in ask['exclude']]
+                st.markdown(row_chips('我的理解', _bits or ['沒有抓到可用的條件'], 'have' if _bits else 'need') , unsafe_allow_html=True)
+                if ask['ignored']: st.caption("看不懂或沒用到:" + "、".join(ask['ignored']) + "(不是你輸入的食材,或不在資料庫裡)")
+                st.caption(f"解析方式:{ask['source']}" + (f"(AI 暫時不能用,已改用規則:{ask['error']})" if ask.get('error') else '')
+                           + "。規則只認得常見說法;AI 解析的結果也會再用規則檢查。")
+    excl = sorted({x for d_ in diet for x in DIET[d_]} | set(ask['exclude']))
     dfx = diet_filter(df, diet)
     dfx = dfx[dfx['need_app'].map(lambda s_: set(s_) <= set(app_have))]
+    if ask['quick']: dfx = dfx[pd.to_numeric(dfx['difficulty'], errors='coerce') <= 2]
+    if ask['light']: dfx = dfx[~dfx['fried']]
+    _h2 = [h for h in have if h not in ask['exclude']]
+    have = _h2 or have                       # 不要的食材不算「你想用掉的」
 
     # ---------- 篩選設定 ----------
     with st.expander("篩選設定"):
@@ -386,7 +411,7 @@ with tab_find:
         miss_n = c1.slider("最多需採買幾樣主食材(可替代、可省略的不算)", 0, 4, 2)
         top_n = c2.slider("最多顯示幾道菜", 5, 50, 20)
         cat_keys = st.multiselect("料理類型(不選 = 全部)", list(CAT_NAME), format_func=lambda k: CAT_NAME[k])
-        must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have) if have else []
+        must = st.multiselect("最想先用掉的食材(選填,推薦的菜一定會用到)", have, default=[x for x in ask['must_use'] if x in have]) if have else []
         pantry = st.multiselect("家裡有的調味料(沒勾選的會標示為缺料)", R.PANTRY_ALL, default=DEFAULT_PANTRY)
         strict = st.checkbox("只推薦「調味料我都有」的食譜", value=False)
         only_ready = st.checkbox("只顯示現有食材可完成的", value=False, help="包含食材都齊全的,以及用替代或省略就能煮的菜")
@@ -415,13 +440,13 @@ with tab_find:
     _mkw = dict(exclude=excl, pantry=pantry, use_sub=use_sub, max_missing=0 if only_ready else miss_n, strict_pantry=strict, must_use=must,
                 fmt=fmt_sel, qty=qty, scale=scale)
     if have and mode in ('配一餐', '連續配餐'):
-        sig = (tuple(have), people, fmt_sel, note, str(sorted(qty.items())), tuple(diet))
+        sig = (tuple(have), people, fmt_sel, note, ask_text, str(sorted(qty.items())), tuple(diet))
         if chef_clicked:
             with st.spinner("AI 主廚正在想菜單…"):
                 try:
                     _ps = plan_meal(dfx, have, n_plans=1, **_mkw)
                     refs = [dict(name=d_['name'], ing=list(df.loc[d_['idx'], 'ing_main'])) for d_ in (_ps[0]['dishes'] if _ps else [])]
-                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, note, excl, pantry, refs, api_key=own_key or None), None)
+                    st.session_state['chef_out'] = (sig, ai_menu(have, qty, people, fmt_sel, (note + ' ' + ask_text).strip(), excl, pantry, refs, api_key=own_key or None), None)
                 except Exception as e:
                     st.session_state['chef_out'] = (sig, None, str(e))
         _co = st.session_state.get('chef_out')

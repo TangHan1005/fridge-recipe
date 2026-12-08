@@ -553,3 +553,103 @@ def build_chef_prompt(have, qty, people, fmt, note, exclude, pantry, refs):
 
 def ai_menu(have, qty, people, fmt, note='', exclude=None, pantry=None, refs=None, api_key=None):
     return generate_text(build_chef_prompt(have, qty or {}, people, fmt, note, exclude or [], pantry or DEFAULT_PANTRY, refs or []), api_key)
+
+
+# ================= 推薦理由:為什麼推這道 =================
+_FRIED = re.compile(r'油炸|(?<![氣气轟])炸(?![醬酱])')
+def is_fried(r):
+    """食譜是不是要油炸(看菜名與步驟的關鍵字;氣炸鍋、炸醬不算)"""
+    return bool(_FRIED.search(str(r.get('name_tw', '')) + ' '.join(map(str, r.get('steps_tw', [])))))
+
+
+def explain(r, n_have, qty_given=False, need_app=None, fried=False):
+    """把一道推薦菜的排序依據翻成幾句話(r = recommend() 輸出的一列)。
+    只列出系統真的有算進去的事:用到幾樣、缺什麼、怎麼變通、量夠不夠、難度、電器。"""
+    out = []
+    used = list(r['have']) + [s['alt'] for s in r['subs'] if s['alt'] not in r['have']]
+    out.append(f"用到你輸入的 {n_have} 樣食材中的 {len(used)} 樣")
+    if r['missing'] or r.get('qty_short'):
+        out.append(f"還要買 {len(r['missing']) + len(r.get('qty_short') or [])} 樣")
+    elif r['subs'] or r['omits']:
+        out.append("不用買東西,靠變通就能做")
+    else:
+        out.append("食材都齊全,不用買")
+    for s in r['subs']:
+        out.append(f"缺{s['need']}→用你的{s['alt']}代替(相似度{s['level']})")
+    for o in r['omits']:
+        out.append(f"缺{o['need']}→可省略")
+    if qty_given and not r.get('qty_short') and r['have']:
+        out.append("你輸入的數量夠用")
+    d = r.get('difficulty')
+    if d and d <= 2: out.append("難度低")
+    if need_app: out.append("需要" + '、'.join(need_app))
+    if fried: out.append("要油炸")
+    return out
+
+
+# ================= 一句話下條件 =================
+_QUICK = re.compile(r'快一?點|快速|簡單|省事|懶|趕時間|不想煮太久|沒時間|很累|好煮|方便')
+_LIGHT = re.compile(r'清爽|清淡|不油|少油|不要太油|不想吃油|不要炸|不吃炸|低油|健康|減脂|減肥')
+_NEG = re.compile(r'(?:不要|不吃|不想吃|不想用|別放|別加|不加|不放|避開|沒有要|過敏)\s*(?:放|加|用|有|吃)?\s*([^,。,、;;!!\s和跟及]{1,8})')
+
+
+def parse_request_rules(text, have):
+    """不靠 AI 的備案:用關鍵字抓「快/清爽/不要○○/想用○○」。看不懂的字會被略過。"""
+    text = unicodedata.normalize('NFKC', text or '')
+    excl = set()
+    unk = []
+    for m in _NEG.finditer(text):
+        got = set(normalize(m.group(1)))
+        excl |= got
+        if not got: unk.append('不要' + m.group(1))        # 抓得到「不要○○」,但○○不是資料庫裡的食材
+    pos = re.sub(_NEG, ' ', text)
+    pos_ing = set(normalize(pos)) - excl
+    have_c = _c(have)
+    must = sorted(h for h in have if SAME.get(h, h) in _c(pos_ing))
+    ignored = sorted(i for i in pos_ing if SAME.get(i, i) not in have_c)
+    return dict(quick=bool(_QUICK.search(text)), light=bool(_LIGHT.search(text)),
+                must_use=must, exclude=sorted(excl), ignored=ignored + unk, source='關鍵字規則')
+
+
+def parse_request_ai(text, have, api_key=None):
+    """請 Gemini 把一句話轉成條件(JSON)。AI 只負責「聽懂」,結果還會用規則檢查:
+    must_use 只能是你輸入的食材、exclude 要能對應到資料庫的食材名稱,否則丟掉。"""
+    prompt = f"""你是食譜推薦系統的「條件解析器」。使用者輸入一句話,請轉成 JSON,只輸出 JSON,不要其他文字。
+使用者冰箱裡有:{'、'.join(have)}
+使用者說:「{text}」
+
+輸出格式:
+{{"quick": true或false,    // 想要簡單、快速、省力
+  "light": true或false,    // 想要清爽、少油、不油炸
+  "must_use": [],          // 使用者明確想吃或想先用掉的食材,只能從冰箱食材中選
+  "exclude": []            // 使用者明確不要的食材(例如 香菜、辣椒),用中文食材名稱
+}}
+沒有明確說到的就用 false 或空陣列,不要猜。"""
+    raw = generate_text(prompt, api_key)
+    m = re.search(r'\{.*\}', raw, re.S)
+    j = json.loads(m.group(0))
+    excl, ign = set(), []
+    for x in j.get('exclude') or []:
+        got = set(normalize(str(x)))
+        excl |= got
+        if not got: ign.append('不要' + str(x))                       # AI 說不要,但資料庫沒有這個食材
+    must = set()
+    for x in j.get('must_use') or []:
+        hit = {h for h in have if h == x or SAME.get(h, h) == SAME.get(x, x)}
+        must |= hit
+        if not hit: ign.append(str(x))                                # AI 說要用,但不在你輸入的食材裡
+    return dict(quick=bool(j.get('quick')), light=bool(j.get('light')), must_use=sorted(must - excl),
+                exclude=sorted(excl), ignored=ign, source='AI(Gemini)')
+
+
+def parse_request(text, have, api_key=None, use_ai=True):
+    """一句話 → 條件。有金鑰且 use_ai 時用 AI,失敗就退回關鍵字規則。回傳 dict,多一個 'error' 說明退回原因。"""
+    if not (text or '').strip():
+        return dict(quick=False, light=False, must_use=[], exclude=[], ignored=[], source='', error=None)
+    err = None
+    if use_ai and _get_key(api_key):
+        try:
+            return dict(parse_request_ai(text, have, api_key), error=None)
+        except Exception as e:
+            err = str(e)[:120]
+    return dict(parse_request_rules(text, have), error=err)
