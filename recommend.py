@@ -666,3 +666,36 @@ def parse_request(text, have, api_key=None, use_ai=True):
         except Exception as e:
             err = str(e)[:120]
     return dict(parse_request_rules(text, have), error=err)
+
+
+# ================= 簡易湯:資料庫配不出湯時的補位 =================
+_SOUP_PROT = ['豬肉', '雞肉', '牛肉', '排骨', '雞蛋', '豆腐', '蝦', '魚']
+_SOUP_HARD = ['玉米', '馬鈴薯', '紅蘿蔔', '洋蔥', '白蘿蔔', '冬瓜', '南瓜', '山藥', '蓮藕', '番茄']      # 要煮久一點
+_SOUP_SOFT = ['白菜', '高麗菜', '青江菜', '菠菜', '小白菜', '豆芽菜', '菇類', '金針菇', '香菇', '小黃瓜', '青菜']   # 最後再下
+
+
+def simple_soup(have, used=(), exclude=None):
+    """用你有的食材組一碗最基本的湯(不是資料庫食譜,做法是一般煮湯的通則)。
+    優先用這餐其他菜沒用到的食材;沒有可煮湯的食材就回傳 None。"""
+    excl_c = _c(exclude or [])
+    ok = lambda h: SAME.get(h, h) not in excl_c
+    used_c = _c(used)
+    def pick(pool, n):
+        c = [h for h in have if h in pool and ok(h)]
+        c.sort(key=lambda h: (SAME.get(h, h) in used_c, pool.index(h)))        # 沒被其他菜用掉的排前面
+        return c[:n]
+    prot, hard, soft = pick(_SOUP_PROT, 1), pick(_SOUP_HARD, 1), pick(_SOUP_SOFT, 1)
+    uses = prot + hard + soft
+    if not uses or (len(uses) == 1 and not (prot and prot[0] in ('雞蛋', '豆腐'))): return None
+    name = ''.join(uses[:2]) + ('湯' if prot else '清湯')
+    steps = []
+    if prot and prot[0] not in ('雞蛋', '豆腐'):
+        steps.append(f"{prot[0]}切成薄片或小塊,冷水下鍋煮滾,撇掉浮沫。")
+    if hard:
+        steps.append(f"{hard[0]}切塊放入,煮約 15 到 20 分鐘,煮到軟。")
+    if soft:
+        steps.append(f"{soft[0]}切好,最後放入再煮 3 到 5 分鐘。")
+    if prot and prot[0] in ('雞蛋', '豆腐'):
+        steps.append(("蛋打散,湯滾後慢慢倒入成蛋花。" if prot[0] == '雞蛋' else "豆腐切塊,湯滾後放入煮 3 分鐘。"))
+    steps.append("加鹽調味(可加一點胡椒),水量約淹過食材再多一些。")
+    return dict(name=name, uses=uses, steps=steps)

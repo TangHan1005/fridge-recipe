@@ -3,7 +3,7 @@ import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
                        parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS,
-                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request)
+                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request, simple_soup)
 
 MAX_FREE_ASK = 10       # 每位訪客最多用網站金鑰讓 AI 解析幾次「一句話條件」,超過改用關鍵字規則
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
@@ -304,11 +304,24 @@ def render_menu(p, title, kk):
         _need = [s_[0] for s_ in MEAL_FORMATS.get(fmt_sel, [])]
         for s_ in [d_['slot'] for d_ in p['dishes']]:
             if s_ in _need: _need.remove(s_)
-        if _need:        # 有位置湊不出菜:老實說,不要讓「三菜一湯」的標題看起來像有湯
-            st.markdown(f'<div class="note">{fmt_sel}要有 {len(p["dishes"]) + len(_need)} 道,這份只配出 {len(p["dishes"])} 道:'
-                        f'用你現有的食材,配不出「{"、".join(_need)}」。'
-                        + ('湯需要的食材你目前沒有,可以多輸入幾樣食材,或到「篩選設定」調高最多需採買幾樣再試。' if '湯' in _need else '可以多輸入幾樣食材,或調高最多需採買幾樣再試。')
-                        + '</div>', unsafe_allow_html=True)
+        _ss = simple_soup(have, p['used'], excl) if '湯' in _need else None
+        if _need:        # 有位置湊不出菜:老實說原因,不要讓「二菜一湯」的標題看起來像有湯
+            _why = '用你現有的食材,資料庫配不出「' + '、'.join(_need) + '」。' + ('下面補一碗依基本煮法組出的簡易湯(不是資料庫食譜)。' if _ss else '')
+            if '湯' in _need:
+                _sp = recommend(dfx, have, max_missing=3, top_n=3, categories=['soup'], exclude=excl, pantry=pantry, use_sub=use_sub,
+                                qty=qty, scale=scale, diversity=False)
+                _eg = '、'.join(f"{r_['name']}(要買 {'、'.join(r_['missing'] + [q_['ing'] for q_ in (r_.get('qty_short') or [])])})" for _, r_ in _sp.iterrows()
+                                if r_['missing'] or r_.get('qty_short')) if not _sp.empty else ''
+                if only_ready or miss_n == 0:
+                    _why += ('你開了「只顯示現有食材可完成的」或把「最多需採買」設成 0,但以你現有的食材,每一道湯都還要再買 1 樣以上。'
+                             + (f'放寬後可以配:{_eg}。' if _eg else ''))
+                elif _eg:
+                    _why += f'放寬「最多需採買」到 3 樣,可以配:{_eg}。'
+                else:
+                    _why += '資料庫裡的湯都需要你目前沒有的食材,可以多輸入幾樣食材再試。'
+            else:
+                _why += '可以多輸入幾樣食材,或調高「最多需採買」再試。'
+            st.markdown(f'<div class="note">{fmt_sel}要有 {len(p["dishes"]) + len(_need)} 道,這份只配出 {len(p["dishes"])} 道:{_why}</div>', unsafe_allow_html=True)
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
             n_b = len(d['missing']) + len(d.get('qty_short') or [])
@@ -321,6 +334,15 @@ def render_menu(p, title, kk):
             if chosen:
                 with st.container(border=True):
                     card(pd.Series(d), flat=True)
+        if _ss:
+            st.button(f"湯　**{_ss['name']}**", key=f"tilesoup_{kk}_{skey}", use_container_width=True, on_click=_pick, args=(skey, 'soup'))
+            _open = st.session_state.get(skey) == 'soup'
+            st.markdown('<span class="pill sub">簡易湯</span>' + ('　<span style="color:#8a8670;font-size:.85rem">點一下看煮法</span>' if not _open else ''), unsafe_allow_html=True)
+            if _open:
+                with st.container(border=True):
+                    st.markdown(row_chips('用到你的食材', _ss['uses'], 'have'), unsafe_allow_html=True)
+                    st.markdown("\n".join(f"{i}. {s_}" for i, s_ in enumerate(_ss['steps'], 1)))
+                    st.caption("這不是資料庫裡的食譜,是依一般煮湯的通則組出來的基本做法,時間與水量是大約值;需要鹽,家裡的調味料請自行確認。")
 
 
 def grid(items, n, render):
