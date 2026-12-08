@@ -1,5 +1,4 @@
 import hashlib, re, contextlib
-from urllib.parse import quote
 import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
@@ -281,7 +280,6 @@ def card(r, flat=False):
                 st.caption("資料沒有標示幾人份,這裡假設原食譜約 2 人份來換算,調味料不一定成正比,僅供參考。")
             st.markdown("**步驟**")
             st.markdown(render_steps(row['steps_tw']))
-            st.markdown(f"[▶ 搜尋這道菜的影片](https://www.youtube.com/results?search_query={quote(str(row['name_tw']) + ' 做法')})")
 
 
 def stat(n, label, kind=''):
