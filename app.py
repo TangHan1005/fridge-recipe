@@ -305,23 +305,6 @@ def render_menu(p, title, kk):
         for s_ in [d_['slot'] for d_ in p['dishes']]:
             if s_ in _need: _need.remove(s_)
         _ss = simple_soup(have, p['used'], excl) if '湯' in _need else None
-        if _need:        # 有位置湊不出菜:老實說原因,不要讓「二菜一湯」的標題看起來像有湯
-            _why = '用你現有的食材,資料庫配不出「' + '、'.join(_need) + '」。' + ('下面補一碗依基本煮法組出的簡易湯(不是資料庫食譜)。' if _ss else '')
-            if '湯' in _need:
-                _sp = recommend(dfx, have, max_missing=3, top_n=3, categories=['soup'], exclude=excl, pantry=pantry, use_sub=use_sub,
-                                qty=qty, scale=scale, diversity=False)
-                _eg = '、'.join(f"{r_['name']}(要買 {'、'.join(r_['missing'] + [q_['ing'] for q_ in (r_.get('qty_short') or [])])})" for _, r_ in _sp.iterrows()
-                                if r_['missing'] or r_.get('qty_short')) if not _sp.empty else ''
-                if only_ready or miss_n == 0:
-                    _why += ('你開了「只顯示現有食材可完成的」或把「最多需採買」設成 0,但以你現有的食材,每一道湯都還要再買 1 樣以上。'
-                             + (f'放寬後可以配:{_eg}。' if _eg else ''))
-                elif _eg:
-                    _why += f'放寬「最多需採買」到 3 樣,可以配:{_eg}。'
-                else:
-                    _why += '資料庫裡的湯都需要你目前沒有的食材,可以多輸入幾樣食材再試。'
-            else:
-                _why += '可以多輸入幾樣食材,或調高「最多需採買」再試。'
-            st.markdown(f'<div class="note">{fmt_sel}要有 {len(p["dishes"]) + len(_need)} 道,這份只配出 {len(p["dishes"])} 道:{_why}</div>', unsafe_allow_html=True)
         skey = f"sel_{kk}_{p['dishes'][0]['idx']}"
         for i, d in enumerate(p['dishes']):
             n_b = len(d['missing']) + len(d.get('qty_short') or [])
