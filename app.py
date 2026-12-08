@@ -3,7 +3,7 @@ import pandas as pd, streamlit as st
 import recommend as R
 from recommend import (GLOSS, normalize, recommend, plan_meal, plan_week, identify_ingredients, DEFAULT_PANTRY,
                        parse_have_qty, fmt_qty, suggest_format, MEAL_FORMATS,
-                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request, simple_soup)
+                       APPLIANCES, needs_appliances, scale_amount_line, explain, is_fried, parse_request, simple_soup, describe)
 
 MAX_FREE_ASK = 10       # 每位訪客最多用網站金鑰讓 AI 解析幾次「一句話條件」,超過改用關鍵字規則
 MAX_FREE_PHOTOS = 5      # 每位訪客(每次開啟網頁)最多可用網站金鑰辨識幾張照片
@@ -257,6 +257,8 @@ def card(r, flat=False):
         if not flat: st.markdown(f'<div class="ttl">{cat_icon(r["category"])}<span>{_title}</span></div>', unsafe_allow_html=True)
         if renamed:
             st.caption(f"變通版(原食譜:{r['name']})")
+        _dn = describe(r['name'])
+        if _dn: st.caption(_dn)
         n_buy = len(r['missing']) + len(r.get('qty_short') or [])
         if n_buy: badge = f'<span class="pill buy">需採買 {n_buy} 樣</span>'
         elif r['subs'] or r['omits']: badge = '<span class="pill sub">可變通完成</span>'
@@ -539,12 +541,12 @@ with tab_find:
 
     with st.expander("進階篩選"):
         _lab = lambda t: st.markdown(f'<div class="flabel">{t}</div>', unsafe_allow_html=True)
-        _lab("最多可以另外買幾樣食材")
+        _lab("最多可以另外買幾樣食材(0 樣 = 只看現有食材就能做的)")
         miss_n = st.segmented_control("最多買幾樣", [0, 1, 2, 3, 4], default=2, selection_mode='single', key='miss_n',
-                                      format_func=lambda n: f"{n} 樣", label_visibility='collapsed',
-                                      help="只算主食材;可替代、可省略的不算")
+                                      format_func=lambda n: '不用買' if n == 0 else f"{n} 樣", label_visibility='collapsed',
+                                      help="只算主食材;可替代、可省略的不算。選「不用買」就只推薦現有食材就能做的菜")
         miss_n = 2 if miss_n is None else miss_n
-        only_ready = st.toggle("只顯示現有食材就能做的", value=False, help="包含食材齊全,以及用替代或省略就能煮的菜")
+        only_ready = (miss_n == 0)
         strict = st.toggle("只推薦調味料我都有的", value=False)
         _lab("排序")
         _sorts = ['推薦(預設)', '最容易上手(難度低)'] if only_ready else ['推薦(預設)', '最少需要採買', '最容易上手(難度低)']
